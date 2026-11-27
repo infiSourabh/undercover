@@ -63,7 +63,7 @@ def test_instructions(client):
     assert body["queue"] == QUEUE_INSTRUCTIONS_PATH.read_text()
     assert body["claim"] == CLAIM_INSTRUCTIONS_PATH.read_text()
     assert "at most {cap} claims" in body["queue"]
-    assert "Do not try another amount" in body["claim"]
+    assert "waits for a handler's sign-off" in body["claim"]
 
 
 def test_handlers(client):

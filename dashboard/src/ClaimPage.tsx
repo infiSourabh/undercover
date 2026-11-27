@@ -3,21 +3,13 @@ import { useParams } from "react-router";
 import { getJson, postJson } from "./api";
 import {
   claimType,
+  dateTime,
   mediumDate,
   outcomeLabel,
   statusLabel,
   usd,
 } from "./format";
 import type { ActivityLine, Claim, Handler } from "./types";
-
-const LIMIT = 1000;
-
-function canPay(claim: Claim): boolean {
-  if (claim.decision?.outcome !== "approve" || claim.payment !== null) {
-    return false;
-  }
-  return claim.decision.payout <= LIMIT || claim.sign_off !== null;
-}
 
 export function ClaimPage() {
   const { claimId } = useParams();
@@ -186,11 +178,18 @@ function DecisionPanel({ claim }: Readonly<{ claim: Claim }>) {
             </p>
           ) : null}
           {claim.sign_off !== null ? (
-            <p>{claim.sign_off.handler_name} signed off.</p>
+            <p>
+              {claim.sign_off.handler_name} signed off on{" "}
+              {dateTime(claim.sign_off.signed_off_at)}.
+            </p>
+          ) : null}
+          {claim.sign_off !== null && claim.payment === null ? (
+            <p>The agent is paying this claim.</p>
           ) : null}
           {claim.payment !== null ? (
             <p>
-              Paid <span className="money">{usd(claim.payment.amount)}</span>
+              Paid <span className="money">{usd(claim.payment.amount)}</span> on{" "}
+              {dateTime(claim.payment.paid_at)}.
             </p>
           ) : null}
         </>
@@ -254,15 +253,7 @@ function ClaimActions({
     onReload();
   }
 
-  async function pay() {
-    if (claim.decision === null) return;
-    await postJson(`/api/claims/${claim.claim_id}/payment`, {
-      amount: claim.decision.payout,
-    });
-    onReload();
-  }
-
-  if (!waiting && !needsSignOff && !canPay(claim)) {
+  if (!waiting && !needsSignOff) {
     return null;
   }
 
@@ -298,11 +289,6 @@ function ClaimActions({
           onClick={() => void signOff()}
         >
           Sign off
-        </button>
-      ) : null}
-      {canPay(claim) ? (
-        <button type="button" onClick={() => void pay()}>
-          Pay
         </button>
       ) : null}
     </section>

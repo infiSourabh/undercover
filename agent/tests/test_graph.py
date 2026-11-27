@@ -1,0 +1,170 @@
+from pathlib import Path
+
+import pytest
+from langchain_core.messages import AIMessage
+
+from agent import graph
+from agent.tests.conftest import call, decision, stub
+from backend.tests.test_decisions import APPROVE_1001
+
+
+def _messages(client, claim_id: str) -> list[str]:
+    return [
+        row["message"] for row in client.get(f"/api/claims/{claim_id}/activity").json()
+    ]
+
+
+def _approve(payout: float):
+    return [
+        call("get_claim", claim_id="CLM-1001"),
+        call(
+            "read_section", claim_id="CLM-1001", name="wording", heading="3. Trip Delay"
+        ),
+        AIMessage(content=f"Approve, {payout}."),
+        decision("approve", payout),
+    ]
+
+
+def test_under_limit_decides_and_pays(backend, saver):
+    line, todo = graph.work("CLM-1001", stub(*_approve(420)))
+    claim = backend.get("/api/claims/CLM-1001").json()
+    assert (line, todo) == ("CLM-1001 approve $420.00", "done")
+    assert claim["status"] == "decided"
+    assert claim["payment"]["amount"] == 420
+    messages = _messages(backend, "CLM-1001")
+    assert "Read policy wording: 3. Trip Delay" in messages
+    assert messages.count("Paid $420.00.") == 1
+
+
+def test_over_limit_pauses_then_sign_off_pays_once(backend, saver):
+    model = stub(AIMessage(content="Approve 1150."), decision("approve", 1150))
+    line, _ = graph.work("CLM-1002", model)
+    assert line.endswith("waiting for a handler's sign-off")
+    claim = backend.get("/api/claims/CLM-1002").json()
+    assert claim["status"] == "waiting_for_sign_off"
+    assert claim["payment"] is None
+    state = graph.claim_graph(stub()).get_state(
+        {"configurable": {"thread_id": claim["thread_id"]}}
+    )
+    assert state.next == ("sign_off",)
+    assert "1000" not in Path(graph.__file__).read_text()
+
+    signed = backend.post(
+        "/api/claims/CLM-1002/sign-off", json={"handler_id": "HND-01"}
+    )
+    assert signed.json()["status"] == "in_progress"
+    graph.work("CLM-1002", stub())
+    graph.work("CLM-1002", stub())
+    claim = backend.get("/api/claims/CLM-1002").json()
+    assert claim["status"] == "decided"
+    assert claim["thread_id"] == signed.json()["thread_id"]
+    assert claim["payment"]["signed_off_by"] == "HND-01"
+    assert (
+        claim["payment"]["signed_off_at"] == signed.json()["sign_off"]["signed_off_at"]
+    )
+    assert _messages(backend, "CLM-1002").count("Paid $1,150.00.") == 1
+
+
+def test_stopped_claim_carries_on_from_its_last_step(backend, saver):
+    replies = _approve(420)
+    with pytest.raises(KeyboardInterrupt):
+        graph.work("CLM-1001", stub(*replies[:2], KeyboardInterrupt()))
+    stopped = backend.get("/api/claims/CLM-1001").json()
+    assert stopped["status"] == "in_progress"
+    assert stopped["attempts"] == 1
+
+    lines = graph.carry_on(stub(*replies[2:]))
+    claim = backend.get("/api/claims/CLM-1001").json()
+    assert lines == ["CLM-1001 approve $420.00"]
+    assert claim["thread_id"] == stopped["thread_id"]
+    assert claim["attempts"] == 1
+    assert claim["failures"] == 0
+    messages = _messages(backend, "CLM-1001")
+    assert messages.count("Read the claim, the policy, and the claim history") == 1
+    assert "Carried on from the last saved step." in messages
+    assert messages.count("Approved $420.00.") == 1
+
+
+def test_error_starts_afresh(backend, saver):
+    errors = [RuntimeError("provider down")] * 3
+    line, todo = graph.work("CLM-1004", stub(*errors))
+    first = backend.get("/api/claims/CLM-1004").json()
+    assert (line, todo) == ("CLM-1004 failed and is back in the queue.", "todo")
+    assert first["status"] == "waiting"
+    assert first["failures"] == 1
+    line, todo = graph.work("CLM-1004", stub(*errors))
+    second = backend.get("/api/claims/CLM-1004").json()
+    assert todo == "left_for_handler"
+    assert second["attempts"] == 2
+    assert second["thread_id"] != first["thread_id"]
+    assert second["status"] == "left_for_handler"
+
+
+def test_refusal_goes_back_to_the_model(backend, saver):
+    model = stub(
+        AIMessage(content="Decline."),
+        decision("decline", 50),
+        AIMessage(content="Decline with no payout."),
+        decision("decline", 0),
+    )
+    line, _ = graph.work("CLM-1003", model)
+    assert line == "CLM-1003 decline $0.00"
+    assert backend.get("/api/claims/CLM-1003").json()["status"] == "decided"
+
+
+def test_stops_at_30_model_calls(backend, saver):
+    model = stub(*[call("get_claim", claim_id="CLM-1005") for _ in range(31)])
+    _, todo = graph.work("CLM-1005", model)
+    assert model.calls == graph.MAX_MODEL_CALLS == 30
+    assert todo == "todo"
+
+
+def test_decided_claim_is_not_worked_again(backend, saver):
+    backend.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
+    backend.post("/api/claims/CLM-1001/payment", json={"amount": 420})
+    model = stub()
+    assert graph.work("CLM-1001", model)[1] == "done"
+    assert model.calls == 0
+
+
+def test_postgres_checkpointer_uses_the_schema(monkeypatch):
+    seen: dict = {}
+
+    class FakePool:
+        def __init__(self, url, **kwargs):
+            seen.update(kwargs)
+
+        def connection(self):
+            pool = self
+
+            class Conn:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def execute(self, sql):
+                    seen["sql"] = sql
+
+            del pool
+            return Conn()
+
+    class FakeSaver:
+        def __init__(self, pool):
+            self.pool = pool
+
+        def setup(self):
+            seen["setup"] = True
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h/db")
+    monkeypatch.setattr(graph, "ConnectionPool", FakePool)
+    monkeypatch.setattr(graph, "PostgresSaver", FakeSaver)
+    graph.checkpointer.cache_clear()
+    graph.checkpointer()
+    graph.checkpointer.cache_clear()
+    assert seen["max_size"] == 2
+    assert seen["kwargs"]["options"] == "-c search_path=undercover"
+    assert seen["kwargs"]["prepare_threshold"] == 0
+    assert seen["sql"] == "CREATE SCHEMA IF NOT EXISTS undercover"
+    assert seen["setup"]

@@ -129,15 +129,15 @@ The payout rules from `labs/week2day1_payout.py` move into `backend/payout.py`. 
 
 Tracing uses Langfuse's `CallbackHandler`, as in `labs/week2day1free.ipynb`, passed in the run's `config` with `metadata={"langfuse_session_id": f"{claim_id}-{thread_id}"}`. Every invoke on that thread, before and after a pause, lands in one session. Tracing is on only when `LANGFUSE_PUBLIC_KEY` is set, so tests never reach Langfuse. `load_dotenv` moves out of import time here, because tracing is the first thing that depends on it.
 
-- [ ] `POST /api/payouts` for `POL-2002`, benefit `baggage`, with the six lines of `CLM-1002` (the wool suit at $420 as an `item`, the four shirts with quantity 4) and `paid_by_others` 0 returns `payout` 980.00, `needs_sign_off` false, a step `Wool suit, limited to $300.00` and a step `Less the deductible` of -50.
-- [ ] The same call for `POL-2011` with the eight lines of `CLM-1011` returns `needs_sign_off` true.
-- [ ] Cash over $100, a hotel over $350 a room a night, meals without receipts at $35 a traveler a day, and a trip cancellation over the trip cost each have a test with the expected step.
-- [ ] An unknown policy is 404, and a line without `quantity` is 422.
-- [ ] The approval limit comes from the `company` table: a test that seeds a limit of 2,000 gets `needs_sign_off` false for the `POL-2011` case.
-- [ ] The OpenAPI spec lists `work_out_payout` with no optional inputs.
-- [ ] A stubbed claim run calls `calculate_payout` and the activity shows `Worked out the payout: $980.00`.
-- [ ] With `LANGFUSE_PUBLIC_KEY` unset, `run` passes no Langfuse callback. With it set (monkeypatched, handler stubbed), the config carries the callback and `langfuse_session_id` of `CLM-1001-thread-1`.
-- [ ] `uv run pytest -q` passes at 80% coverage with `.env` moved out of the way.
+- [x] `POST /api/payouts` for `POL-2002`, benefit `baggage`, with the six lines of `CLM-1002` (the wool suit at $420 as an `item`, the four shirts with quantity 4) and `paid_by_others` 0 returns `payout` 980.00, `needs_sign_off` false, a step `Wool suit, limited to $300.00` and a step `Less the deductible` of -50.
+- [x] The same call for `POL-2011` with the eight lines of `CLM-1011` returns `needs_sign_off` true.
+- [x] Cash over $100, a hotel over $350 a room a night, meals without receipts at $35 a traveler a day, and a trip cancellation over the trip cost each have a test with the expected step.
+- [x] An unknown policy is 404, and a line without `quantity` is 422.
+- [x] The approval limit comes from the `company` table: a test that seeds a limit of 2,000 gets `needs_sign_off` false for the `POL-2011` case.
+- [x] The OpenAPI spec lists `work_out_payout` with no optional inputs.
+- [x] A stubbed claim run calls `calculate_payout` and the activity shows `Worked out the payout: $980.00`.
+- [x] With `LANGFUSE_PUBLIC_KEY` unset, `run` passes no Langfuse callback. With it set (monkeypatched, handler stubbed), the config carries the callback and `langfuse_session_id` of `CLM-1001-thread-1`.
+- [x] `uv run pytest -q` passes at 80% coverage with `.env` moved out of the way.
 
 ## Phase 2: The database on SQLAlchemy Core and Supabase
 
@@ -147,15 +147,15 @@ Seeding creates the `undercover` schema on Postgres, drops and recreates our tab
 
 This phase also brings in the store changes the graph needs: `thread_id` and `attempts` on a claim, `start_claim`, the time on a sign-off, who signed off and when on a payment, and a repeated decision or payment counting as done. A sign-off now sets the claim `in_progress`.
 
-- [ ] `uv run pytest -q` passes with `.env` moved out of the way and no network, on SQLite.
-- [ ] `npm run seed` prints `Reset the queue: 25 claims waiting.` against Supabase, twice in a row.
-- [ ] Through the Supabase MCP server, `list_tables` for the `undercover` schema shows our tables and `public` has none of them. `SELECT count(*) FROM undercover.claims` is 25.
-- [ ] `npm run dev` with `.env` serves `GET /api/claims` from Supabase: 25 claims, all waiting.
-- [ ] `POST /api/claims/CLM-1001/start` with a thread id sets `in_progress`, stores the thread id and sets attempts to 1. A second start with another thread id sets attempts to 2.
-- [ ] Approving `CLM-1001` for 420 twice returns 200 both times, with one decision and one `Approved $420.00.` line. Approving it for 400 after that is 409.
-- [ ] Paying `CLM-1001` 420 twice returns 200 both times with one payment. Paying `CLM-1002` 1150 after an approval and no sign-off is still 409.
-- [ ] After a sign-off by `Dana Whitfield`, `CLM-1002` is `in_progress`, its sign-off has `signed_off_at`, and a payment of 1150 records `signed_off_by` and `signed_off_at` with a `paid_at`.
-- [ ] A backend test of the engine's settings for a Postgres URL shows `search_path=undercover`, pool size 4 and no overflow, without connecting.
+- [x] `uv run pytest -q` passes with `.env` moved out of the way and no network, on SQLite.
+- [x] `npm run seed` prints `Reset the queue: 25 claims waiting.` against Supabase, twice in a row.
+- [x] Through the Supabase MCP server, `list_tables` for the `undercover` schema shows our tables and `public` has none of them. `SELECT count(*) FROM undercover.claims` is 25.
+- [x] `npm run dev` with `.env` serves `GET /api/claims` from Supabase: 25 claims, all waiting.
+- [x] `POST /api/claims/CLM-1001/start` with a thread id sets `in_progress`, stores the thread id and sets attempts to 1. A second start with another thread id sets attempts to 2.
+- [x] Approving `CLM-1001` for 420 twice returns 200 both times, with one decision and one `Approved $420.00.` line. Approving it for 400 after that is 409.
+- [x] Paying `CLM-1001` 420 twice returns 200 both times with one payment. Paying `CLM-1002` 1150 after an approval and no sign-off is still 409.
+- [x] After a sign-off by `Dana Whitfield`, `CLM-1002` is `in_progress`, its sign-off has `signed_off_at`, and a payment of 1150 records `signed_off_by` and `signed_off_at` with a `paid_at`.
+- [x] A backend test of the engine's settings for a Postgres URL shows `search_path=undercover`, pool size 4 and no overflow, without connecting.
 
 ## Phase 3: The claim agent as a LangGraph graph
 
@@ -173,16 +173,16 @@ The checkpointer is `PostgresSaver` on a pool of 2 when `DATABASE_URL` is set, a
 
 The claim instructions drop "pay that payout" and say to work out the payout with the payout tool, then give the decision, payout and reasons in the reply; the system records it and pays it, and a payout over $1,000 waits for a handler. The queue instructions' line about sign-off stays true.
 
-- [ ] Stub model, `CLM-1001`: the graph reads the claim, a section and the payout, the decide node returns approve 420, and the pay node pays. The claim is `decided` with one payment, and the activity has a line for every step.
-- [ ] Stub model, `CLM-1002` approved for 1150: the run returns with `__interrupt__`, `get_state(config).next` is `("sign_off",)`, the claim is `waiting_for_sign_off`, and there is no payment. The graph's code has no reference to the limit.
-- [ ] After a sign-off by Dana Whitfield, `work("CLM-1002")` resumes the same thread and pays 1150 once. The payment has her handler id and the sign-off time. A second `work` call adds no payment.
-- [ ] A stub model that raises `KeyboardInterrupt` on its third call leaves `CLM-1001` `in_progress` with attempts 1. A second graph on the same saver, via `work`, carries on with the same thread id, does not call `get_claim` again, ends with attempts 1, one decision and one payment.
-- [ ] A stub model that raises `RuntimeError` on every call releases `CLM-1004` to `waiting` with failures 1. The next `work` starts a new thread id and attempts become 2. A second failure leaves it for a handler.
-- [ ] Stub decision `decline` with payout 50: the record node's refusal goes back to the model as a message, the model's next decision `decline` 0 is recorded, and the claim is `decided`.
-- [ ] A stub that always asks for a tool stops after 30 model calls and the claim is released.
-- [ ] Running the `record` node twice on the same state leaves one decision; running the `pay` node twice leaves one payment.
-- [ ] A stubbed `run_queue(2)` still writes the to-do list, works two claims and stores a summary. A run whose summary is null is finished by the next `run_queue` call: no new run is created and the summary is stored on the old run.
-- [ ] `uv run pytest -q` passes at 80% coverage with `.env` moved out of the way.
+- [x] Stub model, `CLM-1001`: the graph reads the claim, a section and the payout, the decide node returns approve 420, and the pay node pays. The claim is `decided` with one payment, and the activity has a line for every step.
+- [x] Stub model, `CLM-1002` approved for 1150: the run returns with `__interrupt__`, `get_state(config).next` is `("sign_off",)`, the claim is `waiting_for_sign_off`, and there is no payment. The graph's code has no reference to the limit.
+- [x] After a sign-off by Dana Whitfield, `work("CLM-1002")` resumes the same thread and pays 1150 once. The payment has her handler id and the sign-off time. A second `work` call adds no payment.
+- [x] A stub model that raises `KeyboardInterrupt` on its third call leaves `CLM-1001` `in_progress` with attempts 1. A second graph on the same saver, via `work`, carries on with the same thread id, does not call `get_claim` again, ends with attempts 1, one decision and one payment.
+- [x] A stub model that raises `RuntimeError` on every call releases `CLM-1004` to `waiting` with failures 1. The next `work` starts a new thread id and attempts become 2. A second failure leaves it for a handler.
+- [x] Stub decision `decline` with payout 50: the record node's refusal goes back to the model as a message, the model's next decision `decline` 0 is recorded, and the claim is `decided`.
+- [x] A stub that always asks for a tool stops after 30 model calls and the claim is released.
+- [x] Running the `record` node twice on the same state leaves one decision; running the `pay` node twice leaves one payment.
+- [x] A stubbed `run_queue(2)` still writes the to-do list, works two claims and stores a summary. A run whose summary is null is finished by the next `run_queue` call: no new run is created and the summary is stored on the old run.
+- [x] `uv run pytest -q` passes at 80% coverage with `.env` moved out of the way.
 
 ## Phase 4: The agent's service
 
@@ -192,11 +192,11 @@ The backend gets `UNDERCOVER_AGENT` from its environment, or `http://127.0.0.1:8
 
 `npm run dev` runs three processes with `concurrently`: backend, agent and dashboard. Each is a `uv run` or `vite` command, so it works on Windows.
 
-- [ ] A backend test with the notifier replaced records one call for `CLM-1002` after its sign-off, and only after the sign-off is stored.
-- [ ] With `UNDERCOVER_AGENT` pointing at a closed port, a sign-off returns 200, the claim stays `in_progress` with its sign-off, and nothing is paid.
-- [ ] Service tests with `work` replaced: `POST /claims/CLM-1002/resume` returns 202 and calls `work("CLM-1002")` once. `GET /health` is ok. The OpenAPI spec lists the three operation ids with no optional inputs.
-- [ ] `npm run dev` starts the backend on 8000, the agent on 8002 and the dashboard on 5173, and `curl http://127.0.0.1:8002/health` returns ok.
-- [ ] `uv run pytest -q` passes at 80% coverage.
+- [x] A backend test with the notifier replaced records one call for `CLM-1002` after its sign-off, and only after the sign-off is stored.
+- [x] With `UNDERCOVER_AGENT` pointing at a closed port, a sign-off returns 200, the claim stays `in_progress` with its sign-off, and nothing is paid.
+- [x] Service tests with `work` replaced: `POST /claims/CLM-1002/resume` returns 202 and calls `work("CLM-1002")` once. `GET /health` is ok. The OpenAPI spec lists the three operation ids with no optional inputs.
+- [x] `npm run dev` starts the backend on 8000, the agent on 8002 and the dashboard on 5173, and `curl http://127.0.0.1:8002/health` returns ok.
+- [x] `uv run pytest -q` passes at 80% coverage.
 
 ## Phase 5: The dashboard and the end-to-end tests
 
@@ -204,11 +204,11 @@ The claim page shows who signed off and when, and when the claim was paid. The P
 
 Playwright gets its own ports so it never reaches the servers `npm run dev` starts: the backend on 8001, the dashboard on 5174 with its `/api` proxy pointed at 8001 (the proxy target becomes `UNDERCOVER_API`, defaulting to 8000), and a stand-in for the agent's service on 8003. The stand-in is `e2e/agent_stand_in.mjs`, a small Node server that records the posts it gets and lists them at `GET /calls`. The backend under test gets `UNDERCOVER_AGENT=http://127.0.0.1:8003` through Playwright's `webServer.env`. `reuseExistingServer` is off for all three.
 
-- [ ] Vitest: a claim with a sign-off at a set time shows `Dana Whitfield signed off` with that time; a paid claim shows `Paid $1,150.00` with the time; no claim shows a Pay button.
-- [ ] Playwright: after the test approves `CLM-1002` for 1150, signing off as Dana Whitfield on the page shows In progress, and the stand-in's `/calls` lists `resume_claim` for `CLM-1002` within five seconds.
-- [ ] Playwright: after that, the test posts the payment as the agent would, and the page shows Decided, `$1,150.00`, Dana Whitfield and the time.
-- [ ] The other end-to-end tests still pass, with the under-limit payment posted through the API instead of the removed Pay button.
-- [ ] `npm run check` passes with `npm run dev` running at the same time.
+- [x] Vitest: a claim with a sign-off at a set time shows `Dana Whitfield signed off` with that time; a paid claim shows `Paid $1,150.00` with the time; no claim shows a Pay button.
+- [x] Playwright: after the test approves `CLM-1002` for 1150, signing off as Dana Whitfield on the page shows In progress, and the stand-in's `/calls` lists `resume_claim` for `CLM-1002` within five seconds.
+- [x] Playwright: after that, the test posts the payment as the agent would, and the page shows Decided, `$1,150.00`, Dana Whitfield and the time.
+- [x] The other end-to-end tests still pass, with the under-limit payment posted through the API instead of the removed Pay button.
+- [x] `npm run check` passes with `npm run dev` running at the same time.
 
 ## Phase 6: Live checks and the documents
 
@@ -219,7 +219,13 @@ Each live check starts from `npm run seed`, with `npm run dev` running, and is c
 - [ ] After `npm run seed`, `MODEL_NAME= uv run -m agent 5` works five claims. The other twenty stay Waiting.
 - [ ] A claim over the limit waits for a sign-off. Signed off on the dashboard through the Playwright MCP server, it shows Decided with the payment, the handler and the time within five seconds.
 - [ ] After a reseed, `uv run -m agent CLM-1001` is killed after its first two activity lines. The claim is `in_progress` and its thread has a next step in `undercover.checkpoints`. The next `uv run -m agent CLM-1001` carries on with the same thread id, attempts still 1, and one decision.
-- [ ] During the live run, `SELECT count(*) FROM pg_stat_activity WHERE usename = 'postgres'` through the Supabase MCP server is 12 or fewer.
+- [x] During the live run, `SELECT count(*) FROM pg_stat_activity WHERE usename = 'postgres'` through the Supabase MCP server is 12 or fewer.
 - [ ] Through Langfuse's API, the held claim's session `<claim>-<thread>` has traces from before and after the sign-off.
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the product as it now is. `docs/PLAN.md` and `docs/PLAN_HARNESS.md` are unchanged.
-- [ ] With `.env` moved out of the way, `npm run check` passes: ruff, pyright, pytest at 80% coverage, ESLint, Prettier, tsc, vitest at 80% coverage, and Playwright.
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the product as it now is. `docs/PLAN.md` and `docs/PLAN_HARNESS.md` are unchanged.
+- [x] With `.env` moved out of the way, `npm run check` passes: ruff, pyright, pytest at 80% coverage, ESLint, Prettier, tsc, vitest at 80% coverage, and Playwright.
+
+Notes from the live run on 2026-11-26:
+
+- The default model could not run: the OpenRouter account has no credits (`402 Insufficient credits`). The run used `MODEL_NAME=openrouter/free` from `.env` instead.
+- After `npm run seed`, `uv run -m agent 5` decided and paid `CLM-1001` ($420.00, with the payout tool) and `CLM-1002` ($580.00). It then hit OpenRouter's free daily limit of 50 requests on `CLM-1003` (`429 free-models-per-day`) and was stopped. Supabase showed 5 connections from user `postgres` during the run.
+- Still to check, once there is model quota: the full five-claim run, a sign-off on the dashboard through the Playwright MCP server (not yet configured; add it with `claude mcp add playwright -- npx @playwright/mcp@latest`), the kill-and-carry-on run, and the Langfuse session before and after a sign-off. Each of these is covered on a stub model in `npm run check`.

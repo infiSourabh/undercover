@@ -67,20 +67,22 @@ def test_bad_todo_rejected(client):
     assert missing.status_code == 409
 
 
-def test_release_counts_failures(client, db_path):
+def test_release_counts_failures(client, engine):
     first = client.post("/api/claims/CLM-1003/release", json={"result": "retry"})
     assert first.status_code == 200
     assert client.get("/api/claims/CLM-1003").json()["status"] == "waiting"
-    assert failure_count(db_path, "CLM-1003") == 1
+    assert failure_count(engine, "CLM-1003") == 1
     second = client.post("/api/claims/CLM-1003/release", json={"result": "handler"})
     assert second.status_code == 200
     assert client.get("/api/claims/CLM-1003").json()["status"] == "left_for_handler"
-    assert failure_count(db_path, "CLM-1003") == 2
+    assert failure_count(engine, "CLM-1003") == 2
 
 
 def test_second_decision_and_release_are_rejected(client):
     client.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
-    again = client.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
+    again = client.post(
+        "/api/claims/CLM-1001/decision", json={**APPROVE_1001, "payout": 400}
+    )
     assert again.status_code == 409
     claim = client.get("/api/claims/CLM-1001").json()
     assert claim["decision"]["payout"] == 420

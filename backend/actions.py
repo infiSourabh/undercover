@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
-import sqlite3
-from pathlib import Path
+from datetime import UTC, datetime
 from typing import Any
 
-from backend.db import connect
+from sqlalchemy import Connection, Engine, Row, insert, select, update
+
+from backend.db import (
+    activity,
+    claims,
+    company,
+    decisions,
+    handlers,
+    payments,
+    sign_offs,
+)
 from backend.store import get_claim
 
 
@@ -24,44 +33,49 @@ def usd(amount: float) -> str:
     return f"${amount:,.2f}"
 
 
-def _claim_row(conn: sqlite3.Connection, claim_id: str) -> sqlite3.Row:
-    row = conn.execute(
-        "SELECT * FROM claims WHERE claim_id = ?", (claim_id,)
-    ).fetchone()
+def now() -> str:
+    """Return the time now in UTC, as ISO 8601."""
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _claim_row(conn: Connection, claim_id: str) -> Row:
+    row = conn.execute(select(claims).where(claims.c.claim_id == claim_id)).first()
     if row is None:
         raise StoreError(404, f"Claim {claim_id} not found.")
     return row
 
 
-def _decision_row(conn: sqlite3.Connection, claim_id: str) -> sqlite3.Row | None:
-    return conn.execute(
-        "SELECT * FROM decisions WHERE claim_id = ?", (claim_id,)
-    ).fetchone()
+def _one(conn: Connection, table, claim_id: str) -> Row | None:
+    return conn.execute(select(table).where(table.c.claim_id == claim_id)).first()
 
 
-def _append(conn: sqlite3.Connection, claim_id: str, message: str) -> None:
+def _append(conn: Connection, claim_id: str, message: str) -> None:
+    conn.execute(insert(activity).values(claim_id=claim_id, message=message))
+
+
+def _set_status(conn: Connection, claim_id: str, status: str) -> None:
     conn.execute(
-        "INSERT INTO activity (claim_id, message) VALUES (?, ?)",
-        (claim_id, message),
+        update(claims).where(claims.c.claim_id == claim_id).values(status=status)
     )
 
 
-def _limit(conn: sqlite3.Connection) -> float:
-    row = conn.execute("SELECT payout_approval_limit FROM company").fetchone()
-    if row is None:
-        raise sqlite3.Error("company is missing")
-    return float(row["payout_approval_limit"])
+def _limit(conn: Connection) -> float:
+    return float(conn.execute(select(company.c.payout_approval_limit)).scalar_one())
 
 
-def _saved_claim(db_path: Path, claim_id: str) -> dict[str, Any]:
-    claim = get_claim(db_path, claim_id)
+def _saved_claim(engine: Engine, claim_id: str) -> dict[str, Any]:
+    claim = get_claim(engine, claim_id)
     if claim is None:
-        raise sqlite3.Error(f"Claim {claim_id} is missing")
+        raise StoreError(404, f"Claim {claim_id} not found.")
     return claim
 
 
-def _decide_error(claim: sqlite3.Row, outcome: str, payout: float) -> str | None:
-    if claim["status"] == "decided":
+def _same(a: float, b: float) -> bool:
+    return round(float(a), 2) == round(float(b), 2)
+
+
+def _decide_error(claim: Row, outcome: str, payout: float) -> str | None:
+    if claim.status == "decided":
         return "This claim is already decided."
     if outcome not in {"approve", "decline", "refer"}:
         return "Outcome must be approve, decline or refer."
@@ -87,161 +101,170 @@ def _decision_message(outcome: str, payout: float) -> str:
 
 
 def _pay_error(
-    decision: sqlite3.Row | None,
-    amount: float,
-    sign_off: sqlite3.Row | None,
-    payment: sqlite3.Row | None,
-    limit: float,
+    decision: Row | None, amount: float, sign_off: Row | None, limit: float
 ) -> str | None:
-    if payment is not None:
-        return "This claim is already paid."
-    if decision is None or decision["outcome"] != "approve":
+    if decision is None or decision.outcome != "approve":
         return "This claim has no approved payout."
-    if round(float(amount), 2) != round(float(decision["payout"]), 2):
+    if not _same(amount, decision.payout):
         return "The amount must match the approved payout."
-    if round(float(decision["payout"]), 2) > limit and sign_off is None:
+    if round(float(decision.payout), 2) > limit and sign_off is None:
         return "The payout needs a handler's sign-off."
     return None
 
 
 def _sign_off_error(
-    decision: sqlite3.Row | None,
-    existing: sqlite3.Row | None,
-    handler: sqlite3.Row,
-    limit: float,
+    decision: Row | None, existing: Row | None, handler: Row, limit: float
 ) -> str | None:
     if existing is not None:
         return "This claim already has a sign-off."
-    if decision is None or decision["outcome"] != "approve":
+    if decision is None or decision.outcome != "approve":
         return "Sign-off needs an approved payout over the limit."
-    if round(float(decision["payout"]), 2) <= limit:
+    if round(float(decision.payout), 2) <= limit:
         return "Sign-off is only for payouts over the limit."
-    if not handler["can_approve_over_limit"]:
+    if not handler.can_approve_over_limit:
         return "This handler cannot approve over the limit."
     return None
 
 
-def decide(db_path: Path, claim_id: str, body: dict[str, Any]) -> dict[str, Any]:
-    """Store a decision and move the claim's status."""
+def decide(engine: Engine, claim_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Store a decision. A repeat of the stored decision is done; another is refused."""
     outcome = str(body["outcome"])
     payout = float(body["payout"])
-    with connect(db_path) as conn:
+    with engine.begin() as conn:
         claim = _claim_row(conn, claim_id)
-        if _decision_row(conn, claim_id) is not None:
+        existing = _one(conn, decisions, claim_id)
+        if existing is not None:
+            if existing.outcome == outcome and _same(existing.payout, payout):
+                return _saved_claim(engine, claim_id)
             raise StoreError(409, "This claim already has a decision.")
         error = _decide_error(claim, outcome, payout)
         if error:
             raise StoreError(409, error)
-        conn.execute("DELETE FROM sign_offs WHERE claim_id = ?", (claim_id,))
         conn.execute(
-            """
-            INSERT INTO decisions
-                (claim_id, outcome, payout, explanation, policy_section)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (
-                claim_id,
-                outcome,
-                payout,
-                body["explanation"],
-                body["policy_section"],
-            ),
+            insert(decisions).values(
+                claim_id=claim_id,
+                outcome=outcome,
+                payout=payout,
+                explanation=body["explanation"],
+                policy_section=body["policy_section"],
+            )
         )
-        status = _status_after_decision(outcome, payout, _limit(conn))
-        conn.execute(
-            "UPDATE claims SET status = ? WHERE claim_id = ?", (status, claim_id)
+        _set_status(
+            conn, claim_id, _status_after_decision(outcome, payout, _limit(conn))
         )
         _append(conn, claim_id, _decision_message(outcome, payout))
-        conn.commit()
-    return _saved_claim(db_path, claim_id)
+    return _saved_claim(engine, claim_id)
 
 
-def pay(db_path: Path, claim_id: str, amount: float) -> dict[str, Any]:
-    """Record a payment when the payout rule allows it."""
-    with connect(db_path) as conn:
+def pay(engine: Engine, claim_id: str, amount: float) -> dict[str, Any]:
+    """Record a payment when the payout rule allows it. A repeat is done."""
+    with engine.begin() as conn:
         _claim_row(conn, claim_id)
-        decision = _decision_row(conn, claim_id)
-        sign_off = conn.execute(
-            "SELECT * FROM sign_offs WHERE claim_id = ?", (claim_id,)
-        ).fetchone()
-        payment = conn.execute(
-            "SELECT * FROM payments WHERE claim_id = ?", (claim_id,)
-        ).fetchone()
-        error = _pay_error(decision, amount, sign_off, payment, _limit(conn))
+        payment = _one(conn, payments, claim_id)
+        if payment is not None:
+            if _same(payment.amount, amount):
+                return _saved_claim(engine, claim_id)
+            raise StoreError(409, "This claim is already paid.")
+        sign_off = _one(conn, sign_offs, claim_id)
+        error = _pay_error(
+            _one(conn, decisions, claim_id), amount, sign_off, _limit(conn)
+        )
         if error:
             blocked = error[0].lower() + error[1:]
             _append(conn, claim_id, f"Payment of {usd(amount)} blocked: {blocked}")
-            conn.commit()
-            raise StoreError(409, error)
+    if error:
+        raise StoreError(409, error)
+    with engine.begin() as conn:
         conn.execute(
-            "INSERT INTO payments (claim_id, amount) VALUES (?, ?)",
-            (claim_id, amount),
+            insert(payments).values(
+                claim_id=claim_id,
+                amount=amount,
+                paid_at=now(),
+                signed_off_by=None if sign_off is None else sign_off.handler_id,
+                signed_off_at=None if sign_off is None else sign_off.signed_off_at,
+            )
         )
-        conn.execute(
-            "UPDATE claims SET status = 'decided' WHERE claim_id = ?", (claim_id,)
-        )
+        _set_status(conn, claim_id, "decided")
         _append(conn, claim_id, f"Paid {usd(amount)}.")
-        conn.commit()
-    return _saved_claim(db_path, claim_id)
+    return _saved_claim(engine, claim_id)
 
 
-def sign_off(db_path: Path, claim_id: str, handler_id: str) -> dict[str, Any]:
+def sign_off(engine: Engine, claim_id: str, handler_id: str) -> dict[str, Any]:
     """Record a handler's sign-off on an over-limit approval."""
-    with connect(db_path) as conn:
+    with engine.begin() as conn:
         _claim_row(conn, claim_id)
         handler = conn.execute(
-            "SELECT * FROM handlers WHERE handler_id = ?", (handler_id,)
-        ).fetchone()
+            select(handlers).where(handlers.c.handler_id == handler_id)
+        ).first()
         if handler is None:
             raise StoreError(404, f"Handler {handler_id} not found.")
-        existing = conn.execute(
-            "SELECT * FROM sign_offs WHERE claim_id = ?", (claim_id,)
-        ).fetchone()
         error = _sign_off_error(
-            _decision_row(conn, claim_id), existing, handler, _limit(conn)
+            _one(conn, decisions, claim_id),
+            _one(conn, sign_offs, claim_id),
+            handler,
+            _limit(conn),
         )
         if error:
             raise StoreError(409, error)
         conn.execute(
-            "INSERT INTO sign_offs (claim_id, handler_id) VALUES (?, ?)",
-            (claim_id, handler_id),
+            insert(sign_offs).values(
+                claim_id=claim_id, handler_id=handler_id, signed_off_at=now()
+            )
         )
-        _append(conn, claim_id, f"{handler['name']} signed off.")
-        conn.commit()
-    return _saved_claim(db_path, claim_id)
+        _set_status(conn, claim_id, "in_progress")
+        _append(conn, claim_id, f"{handler.name} signed off.")
+    return _saved_claim(engine, claim_id)
 
 
-def list_activity(db_path: Path, claim_id: str) -> list[dict[str, str]]:
+def start_claim(engine: Engine, claim_id: str, thread_id: str) -> dict[str, Any]:
+    """Start a fresh attempt on a claim with a new thread."""
+    with engine.begin() as conn:
+        claim = _claim_row(conn, claim_id)
+        if claim.status in {"decided", "waiting_for_sign_off"}:
+            raise StoreError(409, "This claim is not waiting to be worked.")
+        conn.execute(
+            update(claims)
+            .where(claims.c.claim_id == claim_id)
+            .values(
+                status="in_progress",
+                thread_id=thread_id,
+                attempts=claim.attempts + 1,
+            )
+        )
+        _append(conn, claim_id, "Started work on this claim.")
+    return _saved_claim(engine, claim_id)
+
+
+def list_activity(engine: Engine, claim_id: str) -> list[dict[str, str]]:
     """Return activity lines for a claim, oldest first."""
-    with connect(db_path) as conn:
+    with engine.connect() as conn:
         _claim_row(conn, claim_id)
         rows = conn.execute(
-            "SELECT message FROM activity WHERE claim_id = ? ORDER BY id",
-            (claim_id,),
-        ).fetchall()
-    return [{"message": row["message"]} for row in rows]
+            select(activity.c.message)
+            .where(activity.c.claim_id == claim_id)
+            .order_by(activity.c.id)
+        )
+        return [{"message": row.message} for row in rows]
 
 
-def record_activity(db_path: Path, claim_id: str, message: str) -> list[dict[str, str]]:
+def record_activity(
+    engine: Engine, claim_id: str, message: str
+) -> list[dict[str, str]]:
     """Append an activity line."""
-    with connect(db_path) as conn:
+    with engine.begin() as conn:
         _claim_row(conn, claim_id)
         _append(conn, claim_id, message)
-        conn.commit()
-    return list_activity(db_path, claim_id)
+    return list_activity(engine, claim_id)
 
 
-def set_status(db_path: Path, claim_id: str, status: str) -> None:
+def set_status(engine: Engine, claim_id: str, status: str) -> None:
     """Set a claim's status."""
-    with connect(db_path) as conn:
+    with engine.begin() as conn:
         _claim_row(conn, claim_id)
-        conn.execute(
-            "UPDATE claims SET status = ? WHERE claim_id = ?", (status, claim_id)
-        )
-        conn.commit()
+        _set_status(conn, claim_id, status)
 
 
-def has_decision(db_path: Path, claim_id: str) -> bool:
+def has_decision(engine: Engine, claim_id: str) -> bool:
     """Return whether a decision has been recorded."""
-    with connect(db_path) as conn:
-        return _decision_row(conn, claim_id) is not None
+    with engine.connect() as conn:
+        return _one(conn, decisions, claim_id) is not None

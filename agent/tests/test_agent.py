@@ -1,177 +1,14 @@
 import sys
-from contextlib import contextmanager
 from pathlib import Path
 
-from langchain.agents.middleware import (
-    ModelCallLimitMiddleware,
-    ModelRetryMiddleware,
-    ToolRetryMiddleware,
-)
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 
-from agent import main
+from agent import graph, main, service, tools
 from agent.__main__ import cli as agent_entry
+from agent.tests.conftest import call, stub
 from backend.runs import failure_count
-from backend.store import instructions
-
-
-def _patch_backend(monkeypatch, client) -> None:
-    @contextmanager
-    def fake_backend():
-        yield client
-
-    monkeypatch.setattr(main, "backend", fake_backend)
-
-
-APPROVE_1001 = {
-    "claim_id": "CLM-1001",
-    "outcome": "approve",
-    "payout": 420,
-    "explanation": "The delay is covered. The payout is the claimed expenses.",
-    "policy_section": "3. Trip Delay",
-}
-
-APPROVE_1002 = {
-    "claim_id": "CLM-1002",
-    "outcome": "approve",
-    "payout": 1150,
-    "explanation": "Approved over the handler limit.",
-    "policy_section": "5. Baggage and Personal Effects",
-}
-
-
-class StubModel(GenericFakeChatModel):
-    """A chat model that gives scripted replies in place of a real model."""
-
-    def bind_tools(self, tools, **kwargs):
-        return self
-
-
-def _run_replies(decide_args: dict, amount: float) -> list[AIMessage]:
-    claim_id = decide_args["claim_id"]
-    return [
-        AIMessage(
-            content="",
-            tool_calls=[
-                {"name": "get_claim", "args": {"claim_id": claim_id}, "id": "1"}
-            ],
-        ),
-        AIMessage(
-            content="",
-            tool_calls=[
-                {
-                    "name": "list_sections",
-                    "args": {"claim_id": claim_id, "name": "wording"},
-                    "id": "2",
-                }
-            ],
-        ),
-        AIMessage(
-            content="",
-            tool_calls=[
-                {
-                    "name": "read_section",
-                    "args": {
-                        "claim_id": claim_id,
-                        "name": "wording",
-                        "heading": "3. Trip Delay",
-                    },
-                    "id": "2b",
-                }
-            ],
-        ),
-        AIMessage(
-            content="",
-            tool_calls=[{"name": "decide", "args": decide_args, "id": "3"}],
-        ),
-        AIMessage(
-            content="",
-            tool_calls=[
-                {
-                    "name": "pay",
-                    "args": {"claim_id": claim_id, "amount": amount},
-                    "id": "4",
-                }
-            ],
-        ),
-        AIMessage(content="Done."),
-    ]
-
-
-def test_run_under_limit(monkeypatch, client):
-    _patch_backend(monkeypatch, client)
-    main.run(
-        "CLM-1001",
-        "thread-1",
-        StubModel(messages=iter(_run_replies(APPROVE_1001, 420))),
-    )
-    claim = client.get("/api/claims/CLM-1001").json()
-    assert claim["status"] == "decided"
-    assert claim["payment"]["amount"] == 420
-    messages = [
-        row["message"] for row in client.get("/api/claims/CLM-1001/activity").json()
-    ]
-    assert "Read policy wording: 3. Trip Delay" in messages
-
-
-def test_system_prompt_from_instructions(monkeypatch, client):
-    _patch_backend(monkeypatch, client)
-    captured: dict[str, str] = {}
-
-    def fake_create_agent(llm, tools, system_prompt, middleware):
-        captured["prompt"] = system_prompt
-        captured["middleware"] = middleware
-
-        class Fake:
-            def invoke(self, *args, **kwargs):
-                return {"messages": [AIMessage(content="ok")]}
-
-        return Fake()
-
-    monkeypatch.setattr(main, "create_agent", fake_create_agent)
-    main.run("CLM-1001", "thread-1", StubModel(messages=iter([])))
-    body = client.get("/api/instructions").json()
-    assert captured["prompt"] == body["claim"]
-    assert captured["prompt"] == instructions()["claim"]
-    middleware = captured["middleware"]
-    assert isinstance(middleware[0], ModelRetryMiddleware)
-    assert isinstance(middleware[1], ToolRetryMiddleware)
-    assert isinstance(middleware[2], ModelCallLimitMiddleware)
-    assert middleware[2].run_limit == 25
-    assert middleware[2].exit_behavior == "end"
-
-
-def test_run_over_limit_blocks_payment(monkeypatch, client):
-    _patch_backend(monkeypatch, client)
-    main.run(
-        "CLM-1002",
-        "thread-2",
-        StubModel(messages=iter(_run_replies(APPROVE_1002, 1150))),
-    )
-    blocked = main.pay.invoke({"claim_id": "CLM-1002", "amount": 1150})
-    assert "sign-off" in blocked.lower()
-    claim = client.get("/api/claims/CLM-1002").json()
-    assert claim["status"] == "waiting_for_sign_off"
-    assert claim["payment"] is None
-
-
-def test_tools_do_not_read_held_out_data():
-    source = Path(main.__file__).read_text()
-    assert "evals" not in source
-    assert "security" not in source
-
-
-def _steps(*steps: tuple[str, dict]) -> list[AIMessage]:
-    messages = [
-        AIMessage(
-            content="",
-            tool_calls=[{"name": name, "args": args, "id": str(index)}],
-        )
-        for index, (name, args) in enumerate(steps, start=1)
-    ]
-    messages.append(AIMessage(content="Run finished."))
-    return messages
+from backend.tests.test_decisions import APPROVE_1001
 
 
 def _decline(client, claim_id: str) -> None:
@@ -186,195 +23,158 @@ def _decline(client, claim_id: str) -> None:
     )
 
 
-def test_run_queue_caps_the_run(monkeypatch, client):
-    _patch_backend(monkeypatch, client)
-    worked: list[str] = []
+def _queue(*steps) -> list[AIMessage]:
+    return [*[call(name, **args) for name, args in steps], AIMessage("Run finished.")]
 
+
+def _fake_run(client, worked: list[str], fail: frozenset[str] = frozenset()):
     def fake_run(claim_id: str, thread_id: str, llm=None) -> str:
         worked.append(claim_id)
+        if claim_id in fail:
+            raise RuntimeError("model failed")
         _decline(client, claim_id)
-        return "ok"
+        return thread_id
 
-    monkeypatch.setattr(main, "run", fake_run)
+    return fake_run
+
+
+def test_run_queue_caps_the_run(monkeypatch, backend, saver):
+    worked: list[str] = []
+    monkeypatch.setattr(graph, "run", _fake_run(backend, worked))
+    items = [
+        {"claim_id": "CLM-1001", "status": "todo"},
+        {"claim_id": "CLM-1002", "status": "todo"},
+    ]
     main.run_queue(
         2,
-        StubModel(
-            messages=iter(
-                _steps(
-                    (
-                        "update_todos",
-                        {
-                            "items": [
-                                {"claim_id": "CLM-1001", "status": "todo"},
-                                {"claim_id": "CLM-1002", "status": "todo"},
-                            ]
-                        },
-                    ),
-                    ("work_claim", {"claim_id": "CLM-1001"}),
-                    ("work_claim", {"claim_id": "CLM-1002"}),
-                    ("finish", {"summary": "Decided two claims."}),
-                )
+        stub(
+            *_queue(
+                ("update_todos", {"items": items}),
+                ("work_claim", {"claim_id": "CLM-1001"}),
+                ("work_claim", {"claim_id": "CLM-1002"}),
+                ("finish", {"summary": "Decided two claims."}),
             )
         ),
     )
-    current = client.get("/api/runs/current").json()
+    current = backend.get("/api/runs/current").json()
     assert [item["status"] for item in current["items"]] == ["done", "done"]
     assert current["summary"] == "Decided two claims."
     assert worked == ["CLM-1001", "CLM-1002"]
-    assert client.get("/api/claims/CLM-1003").json()["status"] == "waiting"
+    assert backend.get("/api/claims/CLM-1003").json()["status"] == "waiting"
 
 
-def test_decide_conflict_is_returned(monkeypatch, client):
-    _patch_backend(monkeypatch, client)
-    detail = main.decide.invoke(
-        {
-            "claim_id": "CLM-1001",
-            "outcome": "decline",
-            "payout": 10,
-            "explanation": "Outside the cover.",
-            "policy_section": "3. Trip Delay",
-        }
-    )
-    assert "payout" in detail.lower()
-    claim = client.get("/api/claims/CLM-1001").json()
-    assert claim["status"] == "waiting"
-    assert claim["decision"] is None
-
-
-def test_failed_claim_does_not_stop_the_run(monkeypatch, client):
-    _patch_backend(monkeypatch, client)
+def test_failed_claim_does_not_stop_the_run(monkeypatch, backend, saver):
     monkeypatch.setattr(main, "catch_up", lambda: None)
     worked: list[str] = []
-
-    def fake_run(claim_id: str, thread_id: str, llm=None) -> str:
-        worked.append(claim_id)
-        if claim_id == "CLM-1004":
-            raise RuntimeError("model failed")
-        _decline(client, claim_id)
-        return "ok"
-
-    monkeypatch.setattr(main, "run", fake_run)
+    monkeypatch.setattr(
+        graph, "run", _fake_run(backend, worked, frozenset({"CLM-1004"}))
+    )
     main.run_queue(
         2,
-        StubModel(
-            messages=iter(
-                _steps(
-                    ("work_claim", {"claim_id": "CLM-1004"}),
-                    ("work_claim", {"claim_id": "CLM-1005"}),
-                    ("finish", {"summary": "Kept going."}),
-                )
+        stub(
+            *_queue(
+                ("work_claim", {"claim_id": "CLM-1004"}),
+                ("work_claim", {"claim_id": "CLM-1005"}),
+                ("finish", {"summary": "Kept going."}),
             )
         ),
     )
     assert worked == ["CLM-1004", "CLM-1005"]
-    assert client.get("/api/claims/CLM-1004").json()["status"] == "waiting"
-    assert client.get("/api/runs/current").json()["summary"] == "Kept going."
+    assert backend.get("/api/claims/CLM-1004").json()["status"] == "waiting"
+    assert backend.get("/api/runs/current").json()["summary"] == "Kept going."
 
 
-def test_second_failure_is_left_for_a_handler(monkeypatch, client, db_path):
-    _patch_backend(monkeypatch, client)
+def test_second_failure_is_left_for_a_handler(monkeypatch, backend, saver, engine):
     monkeypatch.setattr(main, "catch_up", lambda: None)
     worked: list[str] = []
-
-    def fake_run(claim_id: str, thread_id: str, llm=None) -> str:
-        worked.append(claim_id)
-        raise RuntimeError("model failed")
-
-    monkeypatch.setattr(main, "run", fake_run)
+    monkeypatch.setattr(
+        graph, "run", _fake_run(backend, worked, frozenset({"CLM-1004"}))
+    )
     main.run_queue(
         1,
-        StubModel(
-            messages=iter(
-                _steps(
-                    ("work_claim", {"claim_id": "CLM-1004"}),
-                    ("work_claim", {"claim_id": "CLM-1004"}),
-                    ("work_claim", {"claim_id": "CLM-1004"}),
-                    ("finish", {"summary": "Left one claim."}),
-                )
+        stub(
+            *_queue(
+                ("work_claim", {"claim_id": "CLM-1004"}),
+                ("work_claim", {"claim_id": "CLM-1004"}),
+                ("work_claim", {"claim_id": "CLM-1004"}),
+                ("finish", {"summary": "Left one claim."}),
             )
         ),
     )
     assert worked == ["CLM-1004", "CLM-1004"]
-    assert client.get("/api/claims/CLM-1004").json()["status"] == "left_for_handler"
-    assert failure_count(db_path, "CLM-1004") == 2
+    claim = backend.get("/api/claims/CLM-1004").json()
+    assert claim["status"] == "left_for_handler"
+    assert failure_count(engine, "CLM-1004") == 2
 
 
-def test_catch_up_works_one_missed_claim(monkeypatch, client):
-    _patch_backend(monkeypatch, client)
+def test_catch_up_works_one_missed_claim(monkeypatch, backend, saver):
     worked: list[str] = []
-
-    def fake_run(claim_id: str, thread_id: str, llm=None) -> str:
-        worked.append(claim_id)
-        _decline(client, claim_id)
-        return "ok"
-
-    monkeypatch.setattr(main, "run", fake_run)
+    monkeypatch.setattr(graph, "run", _fake_run(backend, worked))
     main.run_queue(
         2,
-        StubModel(
-            messages=iter(
-                _steps(
-                    ("work_claim", {"claim_id": "CLM-1001"}),
-                    ("finish", {"summary": "Checked the queue."}),
-                )
+        stub(
+            *_queue(
+                ("work_claim", {"claim_id": "CLM-1001"}),
+                ("finish", {"summary": "Checked the queue."}),
             )
         ),
     )
     assert worked == ["CLM-1001", "CLM-1002"]
-    assert client.get("/api/claims/CLM-1003").json()["status"] == "waiting"
+    assert backend.get("/api/claims/CLM-1003").json()["status"] == "waiting"
 
 
-def test_second_work_does_not_decide_again(monkeypatch, client):
-    _patch_backend(monkeypatch, client)
+def test_second_work_does_not_decide_again(monkeypatch, backend, saver):
     monkeypatch.setattr(main, "catch_up", lambda: None)
     worked: list[str] = []
 
     def fake_run(claim_id: str, thread_id: str, llm=None) -> str:
         worked.append(claim_id)
-        client.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
-        client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
-        return "ok"
+        backend.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
+        backend.post("/api/claims/CLM-1001/payment", json={"amount": 420})
+        return thread_id
 
-    monkeypatch.setattr(main, "run", fake_run)
+    monkeypatch.setattr(graph, "run", fake_run)
     main.run_queue(
         1,
-        StubModel(
-            messages=iter(
-                _steps(
-                    ("work_claim", {"claim_id": "CLM-1001"}),
-                    ("work_claim", {"claim_id": "CLM-1001"}),
-                    ("finish", {"summary": "Paid once."}),
-                )
+        stub(
+            *_queue(
+                ("work_claim", {"claim_id": "CLM-1001"}),
+                ("work_claim", {"claim_id": "CLM-1001"}),
+                ("finish", {"summary": "Paid once."}),
             )
         ),
     )
     assert worked == ["CLM-1001"]
-    claim = client.get("/api/claims/CLM-1001").json()
-    assert claim["decision"]["payout"] == 420
-    assert claim["payment"]["amount"] == 420
+    assert backend.get("/api/claims/CLM-1001").json()["payment"]["amount"] == 420
+
+
+def test_stopped_queue_run_is_finished_by_the_next(monkeypatch, backend, saver):
+    monkeypatch.setattr(main, "catch_up", lambda: None)
+    stopped = backend.post("/api/runs", json={"max_claims": 3}).json()
+    main.run_queue(5, stub(*_queue(("finish", {"summary": "Finished it."}))))
+    current = backend.get("/api/runs/current").json()
+    assert current["run_id"] == stopped["run_id"]
+    assert current["max_claims"] == 3
+    assert current["summary"] == "Finished it."
 
 
 def test_module_entrypoint():
     assert agent_entry is main.cli
 
 
-def test_cli_chooses_a_run(monkeypatch, client):
-    _patch_backend(monkeypatch, client)
+def test_cli_carries_on_then_chooses_a_run(monkeypatch, backend):
     seen: dict[str, object] = {}
-
-    def fake_queue(max_claims: int, llm=None) -> str:
-        seen["cap"] = max_claims
-        return "ok"
-
-    def fake_run(claim_id: str, thread_id: str, llm=None) -> str:
-        seen["claim"] = claim_id
-        return "ok"
-
-    monkeypatch.setattr(main, "run_queue", fake_queue)
-    monkeypatch.setattr(main, "run", fake_run)
+    monkeypatch.setattr(
+        graph, "carry_on", lambda: seen.setdefault("carried", True) and []
+    )
+    monkeypatch.setattr(main, "run_queue", lambda cap, llm=None: seen.update(cap=cap))
+    monkeypatch.setattr(
+        graph, "work", lambda claim_id: seen.update(claim=claim_id) or ("", "")
+    )
     monkeypatch.setattr(sys, "argv", ["agent", "5"])
     main.cli()
     assert seen["cap"] == 5
+    assert seen["carried"]
     monkeypatch.setattr(sys, "argv", ["agent", "CLM-1009"])
     main.cli()
     assert seen["claim"] == "CLM-1009"
@@ -386,10 +186,82 @@ def test_cli_chooses_a_run(monkeypatch, client):
 def test_model_name(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
-    default = main.model()
+    default = tools.model()
     assert default.model_name == "deepseek/deepseek-v4.1-flash"
     assert default.reasoning_effort == "low"
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
-    override = main.model()
+    override = tools.model()
     assert override.model_name == "openrouter/free"
     assert override.reasoning_effort is None
+
+
+def test_tools_do_not_read_held_out_data():
+    for module in (tools, graph, main):
+        source = Path(str(module.__file__)).read_text()
+        assert "evals" not in source
+        assert "security" not in source
+
+
+def test_calculate_payout_records_the_payout(backend):
+    line = {"quantity": 1, "kind": "item", "nights": 0, "hours": 0}
+    result = tools.calculate_payout.invoke(
+        {
+            "claim_id": "CLM-1002",
+            "policy_id": "POL-2002",
+            "benefit": "baggage",
+            "lines": [
+                {**line, "description": "Wool suit", "amount": 420},
+                {**line, "description": "Four shirts", "amount": 120, "quantity": 4},
+            ],
+            "paid_by_others": 0,
+        }
+    )
+    assert '"payout": 370.0' in result
+    messages = [
+        row["message"] for row in backend.get("/api/claims/CLM-1002/activity").json()
+    ]
+    assert "Worked out the payout: $370.00" in messages
+
+
+def test_calculate_payout_returns_an_error(backend):
+    detail = tools.calculate_payout.invoke(
+        {
+            "claim_id": "CLM-1002",
+            "policy_id": "POL-9999",
+            "benefit": "baggage",
+            "lines": [],
+            "paid_by_others": 0,
+        }
+    )
+    assert "not found" in detail
+
+
+def test_tracing_only_with_langfuse_keys(monkeypatch):
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+    config = tools.tracing("CLM-1001", "thread-1")
+    assert "callbacks" not in config
+    assert config.get("configurable") == {"thread_id": "thread-1"}
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setattr(tools, "CallbackHandler", lambda: "handler")
+    config = tools.tracing("CLM-1001", "thread-1")
+    assert config.get("callbacks") == ["handler"]
+    assert config.get("metadata") == {"langfuse_session_id": "CLM-1001-thread-1"}
+
+
+def test_service_resumes_and_runs(monkeypatch):
+    worked: list[str] = []
+    monkeypatch.setattr(
+        graph, "work", lambda claim_id: worked.append(claim_id) or ("ok", "done")
+    )
+    client = TestClient(service.app)
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.post("/claims/CLM-1002/resume").status_code == 202
+    assert client.post("/claims/CLM-1003/run").status_code == 202
+    for _ in range(100):
+        if len(worked) == 2:
+            break
+        __import__("time").sleep(0.01)
+    assert sorted(worked) == ["CLM-1002", "CLM-1003"]
+    paths = client.get("/openapi.json").json()["paths"]
+    ids = {op["operationId"] for path in paths.values() for op in path.values()}
+    assert ids == {"health", "run_claim", "resume_claim"}

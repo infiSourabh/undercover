@@ -45,7 +45,7 @@ test("a claim shows the story and no decision section yet", async ({
   await expect(page.getByText("3. Trip Delay")).toHaveCount(0);
 });
 
-test("paying an under-limit approval marks the claim decided", async ({
+test("an under-limit approval paid by the agent shows decided", async ({
   page,
   request,
 }) => {
@@ -55,12 +55,13 @@ test("paying an under-limit approval marks the claim decided", async ({
     page.getByText("The delay is covered. The payout is the claimed expenses."),
   ).toBeVisible();
   await expect(page.getByText("3. Trip Delay")).toBeVisible();
-  await expect(page.getByText("$420.00").first()).toBeVisible();
-  await page.getByRole("button", { name: "Pay" }).click();
+  await expect(page.getByRole("button", { name: "Pay" })).toHaveCount(0);
+  await request.post("/api/claims/CLM-1001/payment", { data: { amount: 420 } });
   await expect(page.getByText("Decided")).toBeVisible();
+  await expect(page.getByText(/^Paid \$420\.00 on /)).toBeVisible();
 });
 
-test("an over-limit payout waits for sign-off then pays", async ({
+test("a sign-off on the dashboard reaches the agent's service", async ({
   page,
   request,
 }) => {
@@ -69,9 +70,24 @@ test("an over-limit payout waits for sign-off then pays", async ({
   await expect(page.getByRole("button", { name: "Pay" })).toHaveCount(0);
   await page.getByLabel("Handler").selectOption({ label: "Dana Whitfield" });
   await page.getByRole("button", { name: "Sign off" }).click();
-  await page.getByRole("button", { name: "Pay" }).click();
+  await expect(page.getByText("In progress").first()).toBeVisible();
+  await expect(page.getByText(/Dana Whitfield signed off on /)).toBeVisible();
+  await expect
+    .poll(
+      async () => {
+        const response = await request.get("http://127.0.0.1:8003/calls");
+        return (await response.json()) as string[];
+      },
+      { timeout: 5000 },
+    )
+    .toContain("/claims/CLM-1002/resume");
+
+  await request.post("/api/claims/CLM-1002/payment", {
+    data: { amount: 1150 },
+  });
   await expect(page.getByText("Decided")).toBeVisible();
-  await expect(page.getByText("$1,150.00").first()).toBeVisible();
+  await expect(page.getByText(/^Paid \$1,150\.00 on /)).toBeVisible();
+  await expect(page.getByText(/Dana Whitfield signed off on /)).toBeVisible();
 });
 
 test("the queue shows the to-do list for the current run", async ({

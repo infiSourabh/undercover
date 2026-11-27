@@ -1,14 +1,14 @@
 """The UnderCover backend."""
 
-import threading
-from contextlib import suppress
-from pathlib import Path
+import logging
+import os
 from typing import Any
 
-from fastapi import APIRouter, FastAPI, HTTPException, Request
+import httpx
+from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request
 from pydantic import BaseModel
+from sqlalchemy import Engine
 
-from agent.main import run as default_run
 from backend.actions import (
     StoreError,
     has_decision,
@@ -17,28 +17,32 @@ from backend.actions import (
     record_activity,
     set_status,
     sign_off,
+    start_claim,
 )
 from backend.actions import decide as store_decide
-from backend.db import DEFAULT_DB, seed
+from backend.db import database_url, is_seeded, make_engine, seed
+from backend.payout import Benefit, Line, work_out_payout
 from backend.runs import (
     create_run,
     current_run,
-    failure_count,
     put_summary,
     put_todos,
     release_claim,
 )
-from backend.store import get_claim as load_claim
 from backend.store import (
+    approval_limit,
+    get_policy,
     get_policy_wording,
     instructions,
     list_claims,
     list_handlers,
     list_section_headings,
 )
+from backend.store import get_claim as load_claim
 from backend.store import read_section as load_section
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class DecisionBody(BaseModel):
@@ -65,6 +69,10 @@ class RunBody(BaseModel):
     thread_id: str
 
 
+class StartBody(BaseModel):
+    thread_id: str
+
+
 class CreateRunBody(BaseModel):
     max_claims: int
 
@@ -86,8 +94,15 @@ class ReleaseBody(BaseModel):
     result: str
 
 
-def _db(request: Request) -> Path:
-    return Path(request.app.state.db_path)
+class PayoutBody(BaseModel):
+    policy_id: str
+    benefit: Benefit
+    lines: list[Line]
+    paid_by_others: float
+
+
+def _db(request: Request) -> Engine:
+    return request.app.state.engine
 
 
 def _call(fn, *args):
@@ -145,10 +160,25 @@ def decide_claim(claim_id: str, body: DecisionBody, request: Request) -> dict[st
 
 @router.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
 def sign_off_claim(
-    claim_id: str, body: SignOffBody, request: Request
+    claim_id: str, body: SignOffBody, request: Request, tasks: BackgroundTasks
 ) -> dict[str, Any]:
-    """Record a handler's sign-off on an over-limit payout."""
-    return _call(sign_off, _db(request), claim_id, body.handler_id)
+    """Record a handler's sign-off, then ask the agent to pay the claim."""
+    claim = _call(sign_off, _db(request), claim_id, body.handler_id)
+    tasks.add_task(notify_agent, claim_id)
+    return claim
+
+
+def agent_url() -> str:
+    """Return the address of the agent's service."""
+    return os.getenv("UNDERCOVER_AGENT", "http://127.0.0.1:8002")
+
+
+def notify_agent(claim_id: str) -> None:
+    """Ask the agent to carry on a claim. The sign-off stands if it can't be reached."""
+    try:
+        httpx.post(f"{agent_url()}/claims/{claim_id}/resume", timeout=5)
+    except httpx.HTTPError as exc:
+        logger.warning("The agent could not be reached for %s: %s", claim_id, exc)
 
 
 @router.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
@@ -157,36 +187,27 @@ def pay_claim(claim_id: str, body: PaymentBody, request: Request) -> dict[str, A
     return _call(pay, _db(request), claim_id, body.amount)
 
 
+@router.post("/api/claims/{claim_id}/start", operation_id="start_claim")
+def post_start(claim_id: str, body: StartBody, request: Request) -> dict[str, Any]:
+    """Start a fresh attempt on a claim with a new thread."""
+    return _call(start_claim, _db(request), claim_id, body.thread_id)
+
+
 @router.post("/api/claims/{claim_id}/run", operation_id="run_claim")
 def run_claim(claim_id: str, body: RunBody, request: Request) -> dict[str, str]:
-    """Start the agent on one claim."""
-    path = _db(request)
-    claim = load_claim(path, claim_id)
+    """Ask the agent's service to work one claim."""
+    claim = load_claim(_db(request), claim_id)
     if claim is None:
         raise HTTPException(status_code=404, detail=f"Claim {claim_id} not found.")
     if claim["status"] in {"decided", "waiting_for_sign_off"}:
         raise HTTPException(
             status_code=409, detail="This claim is not waiting to be worked."
         )
-    set_status(path, claim_id, "in_progress")
-    record_activity(path, claim_id, "Started work on this claim.")
-    thread = threading.Thread(
-        target=_run_agent, args=(request, claim_id, body.thread_id), daemon=True
-    )
-    thread.start()
+    try:
+        httpx.post(f"{agent_url()}/claims/{claim_id}/run", timeout=5)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="The agent isn't running.") from exc
     return {"status": "in_progress"}
-
-
-def _run_agent(request: Request, claim_id: str, thread_id: str) -> None:
-    path = _db(request)
-    run_fn = request.app.state.run_agent or default_run
-    with suppress(Exception):
-        run_fn(claim_id, thread_id)
-    if not has_decision(path, claim_id):
-        result = "handler" if failure_count(path, claim_id) >= 1 else "retry"
-        release_claim(path, claim_id, result)
-        record_activity(path, claim_id, "Stopped before recording a decision.")
-    record_activity(path, claim_id, "Finished work on this claim.")
 
 
 @router.post("/api/runs", operation_id="create_run")
@@ -222,6 +243,22 @@ def post_summary(run_id: str, body: SummaryBody, request: Request) -> dict[str, 
 def post_release(claim_id: str, body: ReleaseBody, request: Request) -> dict[str, Any]:
     """Return an undecided claim to the queue, or leave it for a handler."""
     return _call(release_claim, _db(request), claim_id, body.result)
+
+
+@router.post("/api/payouts", operation_id="work_out_payout")
+def post_payout(body: PayoutBody, request: Request) -> dict[str, Any]:
+    """Work out the payout on an approved claim with UnderCover's payout rules."""
+    path = _db(request)
+    policy = get_policy(path, body.policy_id)
+    if policy is None:
+        raise HTTPException(
+            status_code=404, detail=f"Policy {body.policy_id} not found."
+        )
+    return dict(
+        work_out_payout(
+            policy, approval_limit(path), body.benefit, body.lines, body.paid_by_others
+        )
+    )
 
 
 @router.get("/api/documents/{name}/sections", operation_id="list_sections")
@@ -264,14 +301,13 @@ def get_handlers(request: Request) -> list[dict[str, Any]]:
     return list_handlers(_db(request))
 
 
-def create_app(db_path: Path | None = None) -> FastAPI:
-    """Build the API, seeding the database when the file is missing."""
-    path = Path(db_path) if db_path is not None else DEFAULT_DB
-    if not path.exists():
-        seed(path)
+def create_app(url: str | None = None) -> FastAPI:
+    """Build the API, seeding the database when it is empty."""
+    engine = make_engine(url or database_url())
+    if not is_seeded(engine):
+        seed(engine)
     application = FastAPI(title="UnderCover")
-    application.state.db_path = path
-    application.state.run_agent = None
+    application.state.engine = engine
     application.include_router(router)
     return application
 

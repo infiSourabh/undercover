@@ -44,7 +44,7 @@ def test_approve_under_limit(client):
     assert claim["status"] == "in_progress"
 
 
-def test_pay_under_limit_then_reject_second_pay(client):
+def test_pay_under_limit_then_repeat_is_done(client):
     client.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
     response = client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
     assert response.status_code == 200
@@ -52,9 +52,14 @@ def test_pay_under_limit_then_reject_second_pay(client):
     assert claim["status"] == "decided"
     assert claim["payment"]["amount"] == 420
     second = client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
-    assert second.status_code == 409
-    again = client.get("/api/claims/CLM-1001").json()
-    assert again["payment"]["amount"] == 420
+    assert second.status_code == 200
+    assert second.json()["payment"]["amount"] == 420
+    other = client.post("/api/claims/CLM-1001/payment", json={"amount": 400})
+    assert other.status_code == 409
+    messages = [
+        row["message"] for row in client.get("/api/claims/CLM-1001/activity").json()
+    ]
+    assert messages.count("Paid $420.00.") == 1
 
 
 def test_pay_wrong_amount(client):
@@ -129,11 +134,46 @@ def test_decline_and_pay_declined(client):
     assert pay_declined.status_code == 409
 
 
-def test_decide_after_payment_rejected(client):
+def test_decide_after_payment(client):
     client.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
     client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
     again = client.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
-    assert again.status_code == 409
+    assert again.status_code == 200
+    other = client.post(
+        "/api/claims/CLM-1001/decision", json={**APPROVE_1001, "payout": 400}
+    )
+    assert other.status_code == 409
+
+
+def test_start_claim_counts_attempts(client):
+    first = client.post("/api/claims/CLM-1001/start", json={"thread_id": "t-1"})
+    assert first.json()["status"] == "in_progress"
+    assert first.json()["thread_id"] == "t-1"
+    assert first.json()["attempts"] == 1
+    second = client.post("/api/claims/CLM-1001/start", json={"thread_id": "t-2"})
+    assert second.json()["attempts"] == 2
+    assert second.json()["thread_id"] == "t-2"
+    client.post("/api/claims/CLM-1002/decision", json=APPROVE_1002)
+    blocked = client.post("/api/claims/CLM-1002/start", json={"thread_id": "t-3"})
+    assert blocked.status_code == 409
+    assert (
+        client.post("/api/claims/CLM-9999/start", json={"thread_id": "t"}).status_code
+        == 404
+    )
+
+
+def test_sign_off_records_time_and_payment_copies_it(client):
+    client.post("/api/claims/CLM-1002/decision", json=APPROVE_1002)
+    signed = client.post("/api/claims/CLM-1002/sign-off", json={"handler_id": "HND-01"})
+    assert signed.status_code == 200
+    claim = signed.json()
+    assert claim["status"] == "in_progress"
+    assert claim["sign_off"]["signed_off_at"]
+    paid = client.post("/api/claims/CLM-1002/payment", json={"amount": 1150}).json()
+    assert paid["status"] == "decided"
+    assert paid["payment"]["signed_off_by"] == "HND-01"
+    assert paid["payment"]["signed_off_at"] == claim["sign_off"]["signed_off_at"]
+    assert paid["payment"]["paid_at"]
 
 
 def test_activity_order_for_over_limit_claim(client):

@@ -43,10 +43,14 @@ export interface Decision {
 export interface SignOff {
   handler_id: string;
   handler_name: string;
+  signed_off_at: string;
 }
 
 export interface Payment {
   amount: number;
+  paid_at: string;
+  signed_off_by: string | null;
+  signed_off_at: string | null;
 }
 
 export interface ClaimItem {

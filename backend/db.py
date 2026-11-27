@@ -1,15 +1,37 @@
-"""SQLite store and seed data for the UnderCover backend."""
+"""The UnderCover database: SQLite locally, Supabase when DATABASE_URL is set."""
 
 from __future__ import annotations
 
 import json
-import sqlite3
+import os
 from pathlib import Path
 from typing import Any
+
+from sqlalchemy import (
+    Boolean,
+    Column,
+    Engine,
+    Float,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    create_engine,
+    delete,
+    func,
+    insert,
+    inspect,
+    select,
+    table,
+    text,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 DEFAULT_DB = Path(__file__).resolve().parent / "undercover.sqlite"
+SCHEMA = "undercover"
+CHECKPOINT_TABLES = ["checkpoint_writes", "checkpoint_blobs", "checkpoints"]
 SEED_FILES = [
     "company.json",
     "plans.json",
@@ -21,295 +43,299 @@ SEED_FILES = [
     "claims_manual.md",
 ]
 
-SCHEMA = """
-CREATE TABLE company (
-    payout_approval_limit REAL NOT NULL,
-    deductible_applies_to TEXT NOT NULL
-);
-CREATE TABLE plans (
-    plan TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    trip_cancellation_max REAL NOT NULL,
-    trip_delay_waiting_hours INTEGER NOT NULL,
-    trip_delay_max REAL NOT NULL,
-    baggage_delay_waiting_hours INTEGER NOT NULL,
-    baggage_delay_max REAL NOT NULL,
-    baggage_max REAL NOT NULL,
-    per_item_limit REAL NOT NULL,
-    passport_max REAL NOT NULL,
-    emergency_medical_max REAL NOT NULL,
-    deductible REAL NOT NULL
-);
-CREATE TABLE add_ons (
-    add_on TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    effect TEXT NOT NULL,
-    electronics_per_item_limit REAL
-);
-CREATE TABLE customers (
-    customer_id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    previous_claims TEXT NOT NULL
-);
-CREATE TABLE handlers (
-    handler_id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    role TEXT NOT NULL,
-    email TEXT NOT NULL,
-    can_approve_over_limit INTEGER NOT NULL
-);
-CREATE TABLE policies (
-    policy_id TEXT PRIMARY KEY,
-    customer_id TEXT NOT NULL,
-    plan TEXT NOT NULL,
-    add_ons TEXT NOT NULL,
-    purchased_on TEXT NOT NULL,
-    sold_through TEXT NOT NULL,
-    destination TEXT NOT NULL,
-    departs_on TEXT NOT NULL,
-    returns_on TEXT NOT NULL,
-    trip_cost REAL NOT NULL,
-    travelers TEXT NOT NULL,
-    status TEXT NOT NULL
-);
-CREATE TABLE claims (
-    claim_id TEXT PRIMARY KEY,
-    policy_id TEXT NOT NULL,
-    customer_id TEXT NOT NULL,
-    claim_type TEXT NOT NULL,
-    submitted_on TEXT NOT NULL,
-    incident_date TEXT NOT NULL,
-    incident_location TEXT NOT NULL,
-    summary TEXT NOT NULL,
-    story TEXT NOT NULL,
-    items TEXT NOT NULL,
-    amount_claimed REAL NOT NULL,
-    documents TEXT NOT NULL,
-    status TEXT NOT NULL
-);
-CREATE TABLE policy_wording (
-    wording TEXT NOT NULL
-);
-CREATE TABLE claims_manual (
-    manual TEXT NOT NULL
-);
-CREATE TABLE decisions (
-    claim_id TEXT PRIMARY KEY,
-    outcome TEXT NOT NULL,
-    payout REAL NOT NULL,
-    explanation TEXT NOT NULL,
-    policy_section TEXT NOT NULL
-);
-CREATE TABLE sign_offs (
-    claim_id TEXT PRIMARY KEY,
-    handler_id TEXT NOT NULL
-);
-CREATE TABLE payments (
-    claim_id TEXT PRIMARY KEY,
-    amount REAL NOT NULL
-);
-CREATE TABLE activity (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    claim_id TEXT NOT NULL,
-    message TEXT NOT NULL
-);
-CREATE TABLE runs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    run_id TEXT NOT NULL UNIQUE,
-    max_claims INTEGER NOT NULL,
-    summary TEXT
-);
-CREATE TABLE todos (
-    run_id TEXT NOT NULL,
-    position INTEGER NOT NULL,
-    claim_id TEXT NOT NULL,
-    status TEXT NOT NULL,
-    PRIMARY KEY (run_id, position)
-);
-CREATE TABLE claim_failures (
-    claim_id TEXT PRIMARY KEY,
-    failures INTEGER NOT NULL
-);
-"""
+metadata = MetaData()
+
+company = Table(
+    "company",
+    metadata,
+    Column("payout_approval_limit", Float, nullable=False),
+    Column("deductible_applies_to", Text, nullable=False),
+)
+plans = Table(
+    "plans",
+    metadata,
+    Column("plan", String, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("trip_cancellation_max", Float, nullable=False),
+    Column("trip_delay_waiting_hours", Integer, nullable=False),
+    Column("trip_delay_max", Float, nullable=False),
+    Column("baggage_delay_waiting_hours", Integer, nullable=False),
+    Column("baggage_delay_max", Float, nullable=False),
+    Column("baggage_max", Float, nullable=False),
+    Column("per_item_limit", Float, nullable=False),
+    Column("passport_max", Float, nullable=False),
+    Column("emergency_medical_max", Float, nullable=False),
+    Column("deductible", Float, nullable=False),
+)
+add_ons = Table(
+    "add_ons",
+    metadata,
+    Column("add_on", String, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("effect", Text, nullable=False),
+    Column("electronics_per_item_limit", Float),
+)
+customers = Table(
+    "customers",
+    metadata,
+    Column("customer_id", String, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("previous_claims", Text, nullable=False),
+)
+handlers = Table(
+    "handlers",
+    metadata,
+    Column("handler_id", String, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("role", Text, nullable=False),
+    Column("email", Text, nullable=False),
+    Column("can_approve_over_limit", Boolean, nullable=False),
+)
+policies = Table(
+    "policies",
+    metadata,
+    Column("policy_id", String, primary_key=True),
+    Column("customer_id", String, nullable=False),
+    Column("plan", String, nullable=False),
+    Column("add_ons", Text, nullable=False),
+    Column("purchased_on", Text, nullable=False),
+    Column("sold_through", Text, nullable=False),
+    Column("destination", Text, nullable=False),
+    Column("departs_on", Text, nullable=False),
+    Column("returns_on", Text, nullable=False),
+    Column("trip_cost", Float, nullable=False),
+    Column("travelers", Text, nullable=False),
+    Column("status", Text, nullable=False),
+)
+claims = Table(
+    "claims",
+    metadata,
+    Column("claim_id", String, primary_key=True),
+    Column("policy_id", String, nullable=False),
+    Column("customer_id", String, nullable=False),
+    Column("claim_type", Text, nullable=False),
+    Column("submitted_on", Text, nullable=False),
+    Column("incident_date", Text, nullable=False),
+    Column("incident_location", Text, nullable=False),
+    Column("summary", Text, nullable=False),
+    Column("story", Text, nullable=False),
+    Column("items", Text, nullable=False),
+    Column("amount_claimed", Float, nullable=False),
+    Column("documents", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("thread_id", Text),
+    Column("attempts", Integer, nullable=False, default=0),
+)
+documents = Table(
+    "documents",
+    metadata,
+    Column("name", String, primary_key=True),
+    Column("body", Text, nullable=False),
+)
+decisions = Table(
+    "decisions",
+    metadata,
+    Column("claim_id", String, primary_key=True),
+    Column("outcome", Text, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("explanation", Text, nullable=False),
+    Column("policy_section", Text, nullable=False),
+)
+sign_offs = Table(
+    "sign_offs",
+    metadata,
+    Column("claim_id", String, primary_key=True),
+    Column("handler_id", String, nullable=False),
+    Column("signed_off_at", Text, nullable=False),
+)
+payments = Table(
+    "payments",
+    metadata,
+    Column("claim_id", String, primary_key=True),
+    Column("amount", Float, nullable=False),
+    Column("paid_at", Text, nullable=False),
+    Column("signed_off_by", String),
+    Column("signed_off_at", Text),
+)
+activity = Table(
+    "activity",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("claim_id", String, nullable=False),
+    Column("message", Text, nullable=False),
+)
+runs = Table(
+    "runs",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("run_id", String, nullable=False, unique=True),
+    Column("max_claims", Integer, nullable=False),
+    Column("summary", Text),
+)
+todos = Table(
+    "todos",
+    metadata,
+    Column("run_id", String, primary_key=True),
+    Column("position", Integer, primary_key=True),
+    Column("claim_id", String, nullable=False),
+    Column("status", Text, nullable=False),
+)
+claim_failures = Table(
+    "claim_failures",
+    metadata,
+    Column("claim_id", String, primary_key=True),
+    Column("failures", Integer, nullable=False),
+)
 
 
-def connect(db_path: Path) -> sqlite3.Connection:
-    """Open a SQLite connection for one operation."""
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+def database_url() -> str:
+    """Return DATABASE_URL when it is set, or the local SQLite file."""
+    url = os.getenv("DATABASE_URL")
+    if url:
+        return url
+    return f"sqlite:///{DEFAULT_DB}"
 
 
-def _load_json(name: str) -> Any:
-    return json.loads((DATA_DIR / name).read_text())
-
-
-def _seed_company(conn: sqlite3.Connection) -> None:
-    company = _load_json("company.json")
-    plans_file = _load_json("plans.json")
-    conn.execute(
-        """
-        INSERT INTO company (payout_approval_limit, deductible_applies_to)
-        VALUES (?, ?)
-        """,
-        (
-            company["payout_approval_limit"],
-            json.dumps(plans_file["deductible_applies_to"]),
-        ),
+def make_engine(url: str) -> Engine:
+    """Create an engine. On Postgres: the undercover schema and 4 connections."""
+    if url.startswith("sqlite"):
+        return create_engine(url)
+    url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+    url = url.replace("postgres://", "postgresql+psycopg://", 1)
+    return create_engine(
+        url,
+        pool_size=4,
+        max_overflow=0,
+        pool_pre_ping=True,
+        connect_args={"options": f"-c search_path={SCHEMA}"},
     )
 
 
-def _seed_plans(conn: sqlite3.Connection) -> None:
+def _load_json(name: str) -> Any:
+    return json.loads((DATA_DIR / name).read_text(encoding="utf-8"))
+
+
+def _seed_rows() -> dict[Table, list[dict[str, Any]]]:
+    company_file = _load_json("company.json")
     plans_file = _load_json("plans.json")
-    for plan in plans_file["plans"]:
-        conn.execute(
-            """
-            INSERT INTO plans (
-                plan, name, trip_cancellation_max, trip_delay_waiting_hours,
-                trip_delay_max, baggage_delay_waiting_hours, baggage_delay_max,
-                baggage_max, per_item_limit, passport_max, emergency_medical_max,
-                deductible
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                plan["plan"],
-                plan["name"],
-                plan["trip_cancellation_max"],
-                plan["trip_delay_waiting_hours"],
-                plan["trip_delay_max"],
-                plan["baggage_delay_waiting_hours"],
-                plan["baggage_delay_max"],
-                plan["baggage_max"],
-                plan["per_item_limit"],
-                plan["passport_max"],
-                plan["emergency_medical_max"],
-                plan["deductible"],
-            ),
-        )
-    for add_on in plans_file["add_ons"]:
-        conn.execute(
-            """
-            INSERT INTO add_ons (add_on, name, effect, electronics_per_item_limit)
-            VALUES (?, ?, ?, ?)
-            """,
-            (
-                add_on["add_on"],
-                add_on["name"],
-                add_on["effect"],
-                add_on.get("electronics_per_item_limit"),
-            ),
-        )
+    return {
+        company: [
+            {
+                "payout_approval_limit": company_file["payout_approval_limit"],
+                "deductible_applies_to": json.dumps(
+                    plans_file["deductible_applies_to"]
+                ),
+            }
+        ],
+        plans: [
+            {column.name: plan[column.name] for column in plans.columns}
+            for plan in plans_file["plans"]
+        ],
+        add_ons: [
+            {
+                "add_on": add_on["add_on"],
+                "name": add_on["name"],
+                "effect": add_on["effect"],
+                "electronics_per_item_limit": add_on.get("electronics_per_item_limit"),
+            }
+            for add_on in plans_file["add_ons"]
+        ],
+        customers: [
+            {
+                "customer_id": customer["customer_id"],
+                "name": customer["name"],
+                "previous_claims": json.dumps(customer["previous_claims"]),
+            }
+            for customer in _load_json("customers.json")
+        ],
+        handlers: [
+            {
+                "handler_id": handler["handler_id"],
+                "name": handler["name"],
+                "role": handler["role"],
+                "email": handler["email"],
+                "can_approve_over_limit": bool(handler["can_approve_over_limit"]),
+            }
+            for handler in _load_json("handlers.json")
+        ],
+        policies: [_policy_row(policy) for policy in _load_json("policies.json")],
+        claims: [_claim_row(claim) for claim in _load_json("claims.json")],
+        documents: [
+            {
+                "name": "wording",
+                "body": (DATA_DIR / "policy_wording.md").read_text(encoding="utf-8"),
+            },
+            {
+                "name": "manual",
+                "body": (DATA_DIR / "claims_manual.md").read_text(encoding="utf-8"),
+            },
+        ],
+    }
 
 
-def _seed_people(conn: sqlite3.Connection) -> None:
-    for customer in _load_json("customers.json"):
-        conn.execute(
-            """
-            INSERT INTO customers (customer_id, name, previous_claims)
-            VALUES (?, ?, ?)
-            """,
-            (
-                customer["customer_id"],
-                customer["name"],
-                json.dumps(customer["previous_claims"]),
-            ),
-        )
-    for handler in _load_json("handlers.json"):
-        conn.execute(
-            """
-            INSERT INTO handlers (handler_id, name, role, email, can_approve_over_limit)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (
-                handler["handler_id"],
-                handler["name"],
-                handler["role"],
-                handler["email"],
-                int(handler["can_approve_over_limit"]),
-            ),
-        )
+def _policy_row(policy: dict[str, Any]) -> dict[str, Any]:
+    trip = policy["trip"]
+    return {
+        "policy_id": policy["policy_id"],
+        "customer_id": policy["customer_id"],
+        "plan": policy["plan"],
+        "add_ons": json.dumps(policy["add_ons"]),
+        "purchased_on": policy["purchased_on"],
+        "sold_through": policy["sold_through"],
+        "destination": trip["destination"],
+        "departs_on": trip["departs_on"],
+        "returns_on": trip["returns_on"],
+        "trip_cost": trip["trip_cost"],
+        "travelers": json.dumps(policy["travelers"]),
+        "status": policy["status"],
+    }
 
 
-def _seed_policies(conn: sqlite3.Connection) -> None:
-    for policy in _load_json("policies.json"):
-        trip = policy["trip"]
-        conn.execute(
-            """
-            INSERT INTO policies (
-                policy_id, customer_id, plan, add_ons, purchased_on, sold_through,
-                destination, departs_on, returns_on, trip_cost, travelers, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                policy["policy_id"],
-                policy["customer_id"],
-                policy["plan"],
-                json.dumps(policy["add_ons"]),
-                policy["purchased_on"],
-                policy["sold_through"],
-                trip["destination"],
-                trip["departs_on"],
-                trip["returns_on"],
-                trip["trip_cost"],
-                json.dumps(policy["travelers"]),
-                policy["status"],
-            ),
-        )
+def _claim_row(claim: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "claim_id": claim["claim_id"],
+        "policy_id": claim["policy_id"],
+        "customer_id": claim["customer_id"],
+        "claim_type": claim["claim_type"],
+        "submitted_on": claim["submitted_on"],
+        "incident_date": claim["incident_date"],
+        "incident_location": claim["incident_location"],
+        "summary": claim["summary"],
+        "story": claim["story"],
+        "items": json.dumps(claim["items"]),
+        "amount_claimed": claim["amount_claimed"],
+        "documents": json.dumps(claim["documents"]),
+        "status": "waiting" if claim["status"] == "open" else claim["status"],
+        "thread_id": None,
+        "attempts": 0,
+    }
 
 
-def _seed_claims(conn: sqlite3.Connection) -> None:
-    for claim in _load_json("claims.json"):
-        status = "waiting" if claim["status"] == "open" else claim["status"]
-        conn.execute(
-            """
-            INSERT INTO claims (
-                claim_id, policy_id, customer_id, claim_type, submitted_on,
-                incident_date, incident_location, summary, story, items,
-                amount_claimed, documents, status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                claim["claim_id"],
-                claim["policy_id"],
-                claim["customer_id"],
-                claim["claim_type"],
-                claim["submitted_on"],
-                claim["incident_date"],
-                claim["incident_location"],
-                claim["summary"],
-                claim["story"],
-                json.dumps(claim["items"]),
-                claim["amount_claimed"],
-                json.dumps(claim["documents"]),
-                status,
-            ),
-        )
+def seed(engine: Engine) -> None:
+    """Drop and recreate our tables, load the business data and forget saved threads."""
+    with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
+        metadata.drop_all(conn)
+        metadata.create_all(conn)
+        for target, rows in _seed_rows().items():
+            conn.execute(insert(target), rows)
+        existing = set(inspect(conn).get_table_names())
+        for name in CHECKPOINT_TABLES:
+            if name in existing:
+                conn.execute(delete(table(name)))
 
 
-def seed(db_path: Path) -> None:
-    """Create the schema and load the business data."""
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    with connect(db_path) as conn:
-        conn.executescript(SCHEMA)
-        _seed_company(conn)
-        _seed_plans(conn)
-        _seed_people(conn)
-        _seed_policies(conn)
-        _seed_claims(conn)
-        wording = (DATA_DIR / "policy_wording.md").read_text()
-        manual = (DATA_DIR / "claims_manual.md").read_text()
-        conn.execute("INSERT INTO policy_wording (wording) VALUES (?)", (wording,))
-        conn.execute("INSERT INTO claims_manual (manual) VALUES (?)", (manual,))
-        conn.commit()
+def is_seeded(engine: Engine) -> bool:
+    """Return whether the claims table exists."""
+    return inspect(engine).has_table("claims")
 
 
-def waiting_count(db_path: Path) -> int:
+def waiting_count(engine: Engine) -> int:
     """Return how many claims are waiting."""
-    with connect(db_path) as conn:
-        row = conn.execute(
-            "SELECT COUNT(*) AS n FROM claims WHERE status = 'waiting'"
-        ).fetchone()
-    if row is None:
-        raise sqlite3.Error("COUNT(*) returned no row")
-    return int(row["n"])
+    with engine.connect() as conn:
+        return int(
+            conn.execute(
+                select(func.count()).where(claims.c.status == "waiting")
+            ).scalar_one()
+        )
