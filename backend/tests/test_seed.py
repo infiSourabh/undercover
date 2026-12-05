@@ -1,16 +1,20 @@
 import json
+from pathlib import Path
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 
 from backend import db
 from backend import seed as seed_mod
 from backend.db import (
+    EVAL_FILES,
     SEED_FILES,
     claims,
     company,
     customers,
     documents,
+    handler_decisions,
     handlers,
+    held_claims,
     make_engine,
     plans,
     policies,
@@ -32,10 +36,18 @@ def test_seed_files_are_the_allowed_set():
         "policy_wording.md",
         "claims_manual.md",
     ]
-    listed = " ".join(SEED_FILES)
-    assert "evals" not in listed
+    assert EVAL_FILES == [
+        "evals/decisions.json",
+        "evals/held_out_claims.json",
+        "evals/held_out_decisions.json",
+    ]
+    listed = " ".join([*SEED_FILES, *EVAL_FILES])
     assert "security" not in listed
+    assert "harder" not in listed
     assert "knowledge.json" not in listed
+    source = Path(db.__file__).read_text(encoding="utf-8")
+    assert "security" not in source
+    assert "harder" not in source
 
 
 def test_seed_loads_the_queue(engine):
@@ -63,6 +75,37 @@ def test_seed_loads_the_queue(engine):
     assert limit == 1000
     assert "3. Trip Delay" in wording
     assert waiting_count(engine) == 25
+
+
+def test_seed_keeps_the_answer_key_out_of_the_queue(engine, client):
+    queue = [row["claim_id"] for row in client.get("/api/claims").json()]
+    assert queue == [f"CLM-{n}" for n in range(1001, 1026)]
+    assert "CLM-1101" not in queue
+    with engine.connect() as conn:
+        held = conn.execute(select(func.count()).select_from(held_claims)).scalar_one()
+        answers = conn.execute(
+            select(func.count()).select_from(handler_decisions)
+        ).scalar_one()
+        tiny_held = conn.execute(
+            select(func.count())
+            .select_from(held_claims)
+            .where(held_claims.c.tiny.is_(True))
+        ).scalar_one()
+        tiny = {
+            set_name: conn.execute(
+                select(func.count())
+                .select_from(handler_decisions)
+                .where(
+                    handler_decisions.c.set_name == set_name,
+                    handler_decisions.c.tiny.is_(True),
+                )
+            ).scalar_one()
+            for set_name in ("queue", "held_out")
+        }
+    assert held == 25
+    assert answers == 50
+    assert tiny_held == 5
+    assert tiny == {"queue": 5, "held_out": 5}
 
 
 def test_clm_1001_joins(engine):

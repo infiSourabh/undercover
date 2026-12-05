@@ -192,7 +192,9 @@ def pay(engine: Engine, claim_id: str, amount: float) -> dict[str, Any]:
 def sign_off(engine: Engine, claim_id: str, handler_id: str) -> dict[str, Any]:
     """Record a handler's sign-off on an over-limit approval."""
     with engine.begin() as conn:
-        _claim_row(conn, claim_id)
+        claim = _claim_row(conn, claim_id)
+        if claim.source_claim_id is not None:
+            raise StoreError(409, "An evaluation copy can't be signed off.")
         handler = conn.execute(
             select(handlers).where(handlers.c.handler_id == handler_id)
         ).first()

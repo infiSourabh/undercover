@@ -130,6 +130,7 @@ export interface Claim {
   amount_claimed: number;
   documents: ClaimDocument[];
   status: ClaimStatus;
+  source_claim_id: string | null;
   customer_name: string;
   previous_claims: PreviousClaim[];
   policy: Policy;

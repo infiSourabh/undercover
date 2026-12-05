@@ -86,6 +86,7 @@ def list_claims(engine: Engine) -> list[dict[str, Any]]:
         )
         .join(customers, customers.c.customer_id == claims.c.customer_id)
         .outerjoin(decisions, decisions.c.claim_id == claims.c.claim_id)
+        .where(claims.c.in_queue.is_(True))
         .order_by(claims.c.claim_id)
     )
     with engine.connect() as conn:
@@ -295,6 +296,7 @@ def _claim_from_row(row: Row, policy: dict[str, Any]) -> dict[str, Any]:
         "amount_claimed": row.amount_claimed,
         "documents": json.loads(row.documents),
         "status": row.status,
+        "source_claim_id": row.source_claim_id,
         "thread_id": row.thread_id,
         "attempts": int(row.attempts),
         "customer_name": row.customer_name,

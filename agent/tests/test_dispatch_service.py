@@ -1,5 +1,6 @@
 import threading
 import time
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -174,10 +175,12 @@ def test_restart_stops_a_running_dispatch(backend, engine):
 def test_an_evaluation_is_stored_and_not_a_dispatch(monkeypatch, backend, engine):
     monkeypatch.delenv("MODEL_NAME", raising=False)
     seen: dict[str, str] = {}
+    found: list[dict[str, str]] = []
 
     def fake(run_id, n, busy=None, harness=None, policy=None):
         del n, busy, harness, policy
         seen["run_id"] = run_id
+        found.extend(backend.get(f"/api/runs/{run_id}/claims").json())
 
     monkeypatch.setattr(dispatcher, "dispatch", fake)
     agent = TestClient(service.app)
@@ -203,3 +206,12 @@ def test_an_evaluation_is_stored_and_not_a_dispatch(monkeypatch, backend, engine
     assert saved["model"] == "openai/gpt-6-luna"
     assert saved["reasoning"] == "low"
     assert backend.get("/api/dispatches/current").status_code == 404
+    copy_ids = [row["claim_id"] for row in found]
+    assert copy_ids == saved["claim_ids"]
+    assert len(copy_ids) == 5
+    assert all(claim_id.startswith("EV-") for claim_id in copy_ids)
+    queue = {row["claim_id"] for row in backend.get("/api/claims").json()}
+    assert queue.isdisjoint(copy_ids)
+    source = Path(service.__file__).read_text(encoding="utf-8")
+    assert "handler_decisions" not in source
+    assert "evals" not in source

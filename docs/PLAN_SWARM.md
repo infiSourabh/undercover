@@ -215,15 +215,15 @@ The hand-worked fixture, inserted by the test rather than read from the answer k
 
 Five claims, so `decision_accuracy` is 0.4, `accuracy` is 0.4, `cost_of_mistakes` is 1630.50 and `straight_through` is 0.6. Usage costs 0.10, 0.20, 0.30, 0.40 and 0.50 give a model cost per claim of 0.30. Working times 4, 6, 8, 10 and 12 seconds give 8 seconds per claim. A run whose `started_at` and `finished_at` are 12 seconds apart reports 12 seconds for the whole run.
 
-- [ ] After seed, `GET /api/claims` is still the 25 queue claims. A direct count of `held_claims` is 25 and of `handler_decisions` is 50, with five `tiny` rows on each set. `CLM-1101` is not in the queue. The seed-files test allows the three eval files and still rejects `security` and `harder`.
-- [ ] Creating an evaluation for `queue` / `tiny` makes five copies. Each has a new id, `source_claim_id` set to the original, `in_queue` false and status `waiting`. The queue claims are unchanged, including any decision they already had.
-- [ ] `GET /api/claims/EV-...` for a copy contains the story and none of the handler fields. A search of that JSON for the handler's outcome and payout, as stored for the source claim, finds them only inside the copy's own decision once the agent has written one, never beside a handler label. The response has no `reason` from the answer key.
-- [ ] `POST /api/claims/{copy}/sign-off` is 409. The claim page source renders no sign-off control when `source_claim_id` is set. Vitest covers that.
-- [ ] A copy the stub approves for 1150 ends `waiting_for_sign_off`, the evaluation treats it as finished, and the saver has no checkpoint for its thread.
-- [ ] The fixture above, scored by `get_evaluation`, matches the figures in the table. An evaluation that the service marks `stopped` is returned with status `stopped` and the measures of whatever was decided.
-- [ ] A dispatch after an evaluation does not take the copies or the held-out claims. The queue's claim ids and statuses are the same before and after the evaluation.
-- [ ] The agent's service test for an evaluation stubs the dispatcher and asserts it was given the copy ids only. The service module's source does not mention `handler_decisions` or `evals`.
-- [ ] `uv run pytest -q` passes at 80% coverage with `.env` moved out of the way.
+- [x] After seed, `GET /api/claims` is still the 25 queue claims. A direct count of `held_claims` is 25 and of `handler_decisions` is 50, with five `tiny` rows on each set. `CLM-1101` is not in the queue. The seed-files test allows the three eval files and still rejects `security` and `harder`.
+- [x] Creating an evaluation for `queue` / `tiny` makes five copies. Each has a new id, `source_claim_id` set to the original, `in_queue` false and status `waiting`. The queue claims are unchanged, including any decision they already had.
+- [x] `GET /api/claims/EV-...` for a copy contains the story and none of the handler fields. A search of that JSON for the handler's outcome and payout, as stored for the source claim, finds them only inside the copy's own decision once the agent has written one, never beside a handler label. The response has no `reason` from the answer key.
+- [x] `POST /api/claims/{copy}/sign-off` is 409. The claim page source renders no sign-off control when `source_claim_id` is set. Vitest covers that.
+- [x] A copy the stub approves for 1150 ends `waiting_for_sign_off`, the evaluation treats it as finished, and the saver has no checkpoint for its thread.
+- [x] The fixture above, scored by `get_evaluation`, matches the figures in the table. An evaluation that the service marks `stopped` is returned with status `stopped` and the measures of whatever was decided.
+- [x] A dispatch after an evaluation does not take the copies or the held-out claims. The queue's claim ids and statuses are the same before and after the evaluation.
+- [x] The agent's service test for an evaluation stubs the dispatcher and asserts it was given the copy ids only. The service module's source does not mention `handler_decisions` or `evals`.
+- [x] `uv run pytest -q` passes at 80% coverage with `.env` moved out of the way.
 
 ## Phase 5: The scoreboard
 

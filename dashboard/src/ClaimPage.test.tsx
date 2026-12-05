@@ -96,6 +96,26 @@ it("shows an empty decision before the agent has worked", async () => {
   expect(screen.queryByText("3. Trip Delay")).toBeNull();
 });
 
+it("shows no sign-off control on an evaluation copy", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (url.endsWith("/activity")) return jsonResponse([]);
+      if (url.includes("/handlers")) return jsonResponse(handlers);
+      return jsonResponse({
+        ...claim1002,
+        claim_id: "EV-abcdef01",
+        source_claim_id: "CLM-1002",
+      });
+    }),
+  );
+  renderClaim("EV-abcdef01");
+  expect(await screen.findByText(/over \$1,000/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
+  expect(screen.queryByLabelText("Handler")).toBeNull();
+});
+
 it("signs off an over-limit claim, then shows the payment", async () => {
   let current: Claim = claim1002;
   vi.stubGlobal(

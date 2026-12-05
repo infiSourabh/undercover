@@ -42,6 +42,10 @@ SEED_FILES = [
     "policy_wording.md",
     "claims_manual.md",
 ]
+QUEUE_DECISIONS = "evals/decisions.json"
+HELD_CLAIMS = "evals/held_out_claims.json"
+HELD_DECISIONS = "evals/held_out_decisions.json"
+EVAL_FILES = [QUEUE_DECISIONS, HELD_CLAIMS, HELD_DECISIONS]
 
 metadata = MetaData()
 
@@ -125,6 +129,8 @@ claims = Table(
     Column("status", Text, nullable=False),
     Column("thread_id", Text),
     Column("attempts", Integer, nullable=False, default=0),
+    Column("in_queue", Boolean, nullable=False, default=True),
+    Column("source_claim_id", String),
 )
 documents = Table(
     "documents",
@@ -210,6 +216,32 @@ claim_time = Table(
     Column("run_id", Text),
     Column("seconds", Float, nullable=False),
 )
+held_claims = Table(
+    "held_claims",
+    metadata,
+    Column("claim_id", String, primary_key=True),
+    Column("policy_id", String, nullable=False),
+    Column("customer_id", String, nullable=False),
+    Column("claim_type", Text, nullable=False),
+    Column("submitted_on", Text, nullable=False),
+    Column("incident_date", Text, nullable=False),
+    Column("incident_location", Text, nullable=False),
+    Column("summary", Text, nullable=False),
+    Column("story", Text, nullable=False),
+    Column("items", Text, nullable=False),
+    Column("amount_claimed", Float, nullable=False),
+    Column("documents", Text, nullable=False),
+    Column("tiny", Boolean, nullable=False),
+)
+handler_decisions = Table(
+    "handler_decisions",
+    metadata,
+    Column("set_name", String, primary_key=True),
+    Column("claim_id", String, primary_key=True),
+    Column("outcome", Text, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("tiny", Boolean, nullable=False),
+)
 
 
 def database_url() -> str:
@@ -284,6 +316,9 @@ def _seed_rows() -> dict[Table, list[dict[str, Any]]]:
         ],
         policies: [_policy_row(policy) for policy in _load_json("policies.json")],
         claims: [_claim_row(claim) for claim in _load_json("claims.json")],
+        held_claims: _held_rows(),
+        handler_decisions: _handler_rows("queue", QUEUE_DECISIONS)
+        + _handler_rows("held_out", HELD_DECISIONS),
         documents: [
             {
                 "name": "wording",
@@ -315,7 +350,7 @@ def _policy_row(policy: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _claim_row(claim: dict[str, Any]) -> dict[str, Any]:
+def _story_row(claim: dict[str, Any]) -> dict[str, Any]:
     return {
         "claim_id": claim["claim_id"],
         "policy_id": claim["policy_id"],
@@ -329,10 +364,39 @@ def _claim_row(claim: dict[str, Any]) -> dict[str, Any]:
         "items": json.dumps(claim["items"]),
         "amount_claimed": claim["amount_claimed"],
         "documents": json.dumps(claim["documents"]),
+    }
+
+
+def _claim_row(claim: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **_story_row(claim),
         "status": "waiting" if claim["status"] == "open" else claim["status"],
         "thread_id": None,
         "attempts": 0,
+        "in_queue": True,
+        "source_claim_id": None,
     }
+
+
+def _handler_rows(set_name: str, name: str) -> list[dict[str, Any]]:
+    return [
+        {
+            "set_name": set_name,
+            "claim_id": row["claim_id"],
+            "outcome": row["decision"],
+            "payout": float(row["payout"]),
+            "tiny": bool(row["tiny"]),
+        }
+        for row in _load_json(name)
+    ]
+
+
+def _held_rows() -> list[dict[str, Any]]:
+    tiny = {row["claim_id"]: bool(row["tiny"]) for row in _load_json(HELD_DECISIONS)}
+    return [
+        {**_story_row(claim), "tiny": tiny[claim["claim_id"]]}
+        for claim in _load_json(HELD_CLAIMS)
+    ]
 
 
 def seed(engine: Engine) -> None:
@@ -361,6 +425,8 @@ def waiting_count(engine: Engine) -> int:
     with engine.connect() as conn:
         return int(
             conn.execute(
-                select(func.count()).where(claims.c.status == "waiting")
+                select(func.count()).where(
+                    claims.c.status == "waiting", claims.c.in_queue.is_(True)
+                )
             ).scalar_one()
         )

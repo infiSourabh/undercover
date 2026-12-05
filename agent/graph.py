@@ -359,8 +359,19 @@ def work(
 def work_claim(
     claim_id: str, run_id: str, llm: BaseChatModel | None = None
 ) -> tuple[str, str]:
-    """Work one claim for a dispatch. A rate limit or a timeout is not settled."""
-    return work(claim_id, llm, run_id)
+    """Work one claim for a run. A rate limit or a timeout is not settled."""
+    result = work(claim_id, llm, run_id)
+    _clear_held_copy(claim_id)
+    return result
+
+
+def _clear_held_copy(claim_id: str) -> None:
+    """A copy held for sign-off is finished, so its saved progress is cleared."""
+    claim = _load(claim_id)
+    thread_id = claim.get("thread_id")
+    held = claim.get("source_claim_id") and claim["status"] == "waiting_for_sign_off"
+    if held and thread_id:
+        checkpointer().delete_thread(thread_id)
 
 
 def release(claim: dict[str, Any]) -> tuple[str, str]:

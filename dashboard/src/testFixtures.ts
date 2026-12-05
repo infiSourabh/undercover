@@ -93,6 +93,7 @@ export const claim1001: Claim = {
     },
   ],
   status: "in_progress",
+  source_claim_id: null,
   customer_name: "Maya Patel",
   previous_claims: [
     {

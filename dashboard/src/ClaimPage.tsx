@@ -237,7 +237,8 @@ function ClaimActions({
     claim.status === "waiting" ||
     claim.status === "in_progress" ||
     claim.status === "left_for_handler";
-  const needsSignOff = claim.status === "waiting_for_sign_off";
+  const needsSignOff =
+    claim.status === "waiting_for_sign_off" && claim.source_claim_id === null;
 
   async function work() {
     await postJson(`/api/claims/${claim.claim_id}/run`, {

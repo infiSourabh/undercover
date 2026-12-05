@@ -27,6 +27,8 @@ from backend.runs import (
     create_run,
     current_dispatch,
     finish_run,
+    get_evaluation,
+    list_evaluations,
     list_run_claims,
     release_claim,
     stop_running,
@@ -266,6 +268,18 @@ def post_evaluation(body: EvaluationBody) -> dict[str, str]:
     """Ask the agent's service to start an evaluation. This writes no run."""
     ask_agent("/evaluations", body.model_dump())
     return {"status": "accepted"}
+
+
+@router.get("/api/evaluations", operation_id="list_evaluations")
+def get_evaluations(request: Request) -> list[dict[str, Any]]:
+    """Return evaluations, newest first, with their measures."""
+    return list_evaluations(_db(request))
+
+
+@router.get("/api/evaluations/{run_id}", operation_id="get_evaluation")
+def get_one_evaluation(run_id: str, request: Request) -> dict[str, Any]:
+    """Return one evaluation, scored from its records."""
+    return _call(get_evaluation, _db(request), run_id)
 
 
 @router.get("/api/dispatches/current", operation_id="get_current_dispatch")
