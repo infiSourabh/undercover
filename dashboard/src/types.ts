@@ -5,20 +5,6 @@ export type ClaimStatus =
   | "decided"
   | "left_for_handler";
 
-export type TodoStatus = "todo" | "in_progress" | "done" | "left_for_handler";
-
-export interface TodoItem {
-  claim_id: string;
-  status: TodoStatus;
-}
-
-export interface QueueRun {
-  run_id: string;
-  max_claims: number;
-  summary: string | null;
-  items: TodoItem[];
-}
-
 export type Outcome = "approve" | "decline" | "refer";
 
 export interface QueueClaim {

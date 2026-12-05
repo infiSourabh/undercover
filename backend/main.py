@@ -2,11 +2,11 @@
 
 import logging
 import os
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import Engine
 
 from backend.actions import (
@@ -22,13 +22,7 @@ from backend.actions import (
 from backend.actions import decide as store_decide
 from backend.db import database_url, is_seeded, make_engine, seed
 from backend.payout import Benefit, Line, work_out_payout
-from backend.runs import (
-    create_run,
-    current_run,
-    put_summary,
-    put_todos,
-    release_claim,
-)
+from backend.runs import add_run_claims, create_run, list_run_claims, release_claim
 from backend.store import (
     approval_limit,
     get_policy,
@@ -75,20 +69,16 @@ class StartBody(BaseModel):
 
 
 class CreateRunBody(BaseModel):
-    max_claims: int
+    kind: Literal["dispatch", "evaluation"]
+    n: int = Field(ge=1, le=25)
+    set_name: Literal["", "queue", "held_out"]
+    scope: Literal["", "all", "tiny"]
+    model: str
+    reasoning: Literal["low", "none"]
 
 
-class TodoItem(BaseModel):
-    claim_id: str
-    status: str
-
-
-class TodosBody(BaseModel):
-    items: list[TodoItem]
-
-
-class SummaryBody(BaseModel):
-    summary: str
+class RunClaimsBody(BaseModel):
+    claim_ids: list[str]
 
 
 class ReleaseBody(BaseModel):
@@ -225,31 +215,22 @@ def run_claim(claim_id: str, body: RunBody, request: Request) -> dict[str, str]:
 
 @router.post("/api/runs", operation_id="create_run")
 def post_run(body: CreateRunBody, request: Request) -> dict[str, Any]:
-    """Store a queue run."""
-    return create_run(_db(request), body.max_claims)
+    """Store a dispatch or an evaluation."""
+    return create_run(_db(request), body.model_dump())
 
 
-@router.get("/api/runs/current", operation_id="get_current_run")
-def get_current_run(request: Request) -> dict[str, Any]:
-    """Return the latest queue run."""
-    return _call(current_run, _db(request))
+@router.get("/api/runs/{run_id}/claims", operation_id="list_run_claims")
+def get_run_claims(run_id: str, request: Request) -> list[dict[str, str]]:
+    """Return the claims a run should work, oldest submitted first."""
+    return _call(list_run_claims, _db(request), run_id)
 
 
-@router.put("/api/runs/{run_id}/todos", operation_id="put_todos")
-def post_todos(run_id: str, body: TodosBody, request: Request) -> dict[str, Any]:
-    """Replace the to-do list for a run."""
-    return _call(
-        put_todos,
-        _db(request),
-        run_id,
-        [item.model_dump() for item in body.items],
-    )
-
-
-@router.post("/api/runs/{run_id}/summary", operation_id="put_run_summary")
-def post_summary(run_id: str, body: SummaryBody, request: Request) -> dict[str, Any]:
-    """Store the summary for a run."""
-    return _call(put_summary, _db(request), run_id, body.summary)
+@router.post("/api/runs/{run_id}/claims", operation_id="add_run_claims")
+def post_run_claims(
+    run_id: str, body: RunClaimsBody, request: Request
+) -> dict[str, Any]:
+    """Store the claims a run took, in order."""
+    return _call(add_run_claims, _db(request), run_id, body.claim_ids)
 
 
 @router.post("/api/claims/{claim_id}/usage", operation_id="record_usage")
@@ -316,7 +297,7 @@ def policy_wording(request: Request) -> dict[str, str]:
 
 @router.get("/api/instructions", operation_id="get_instructions")
 def get_instructions() -> dict[str, str]:
-    """Return the agent's instructions for the queue and for one claim."""
+    """Return the claim agent's instructions."""
     return instructions()
 
 

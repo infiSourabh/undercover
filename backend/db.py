@@ -169,16 +169,22 @@ runs = Table(
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("run_id", String, nullable=False, unique=True),
-    Column("max_claims", Integer, nullable=False),
-    Column("summary", Text),
+    Column("kind", Text, nullable=False),
+    Column("n", Integer, nullable=False),
+    Column("set_name", Text, nullable=False),
+    Column("scope", Text, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("reasoning", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("started_at", Text, nullable=False),
+    Column("finished_at", Text),
 )
-todos = Table(
-    "todos",
+run_claims = Table(
+    "run_claims",
     metadata,
     Column("run_id", String, primary_key=True),
     Column("position", Integer, primary_key=True),
     Column("claim_id", String, nullable=False),
-    Column("status", Text, nullable=False),
 )
 claim_failures = Table(
     "claim_failures",
@@ -334,6 +340,7 @@ def seed(engine: Engine) -> None:
     with engine.begin() as conn:
         if engine.dialect.name == "postgresql":
             conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
+        conn.execute(text("DROP TABLE IF EXISTS todos"))
         metadata.drop_all(conn)
         metadata.create_all(conn)
         for target, rows in _seed_rows().items():

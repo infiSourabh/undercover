@@ -1,4 +1,4 @@
-from backend.store import CLAIM_INSTRUCTIONS_PATH, QUEUE_INSTRUCTIONS_PATH, instructions
+from backend.store import CLAIM_INSTRUCTIONS_PATH, instructions
 
 PHASE2_IDS = {
     "health",
@@ -60,9 +60,8 @@ def test_instructions(client):
     assert response.status_code == 200
     body = response.json()
     assert body == instructions()
-    assert body["queue"] == QUEUE_INSTRUCTIONS_PATH.read_text()
     assert body["claim"] == CLAIM_INSTRUCTIONS_PATH.read_text()
-    assert "at most {cap} claims" in body["queue"]
+    assert "queue" not in body
     assert "waits for a handler's sign-off" in body["claim"]
 
 

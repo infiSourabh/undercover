@@ -166,15 +166,15 @@ The list node reads `GET /api/runs/{run_id}/claims` and drops any claim id the s
 
 The queue page loses the to-do panel and shows no run panel yet. The instructions page shows only the claim instructions. The end-to-end to-do test goes. `backend/instructions_queue.md` goes.
 
-- [ ] A dispatcher invoked with a stub harness and N=2 on four claims never has more than two harness calls in progress at once, and it finishes all four. The invoke config's `max_concurrency` is 2.
-- [ ] The claims it asks the backend for are the in-progress and waiting queue claims, oldest `submitted_on` first. A decided claim, a claim waiting for sign-off, and a claim left for a handler are absent. A claim id passed as busy is absent.
-- [ ] A harness that raises `ModelRateLimitError` once and then succeeds is called again for the same claim. The claim has one decision, the same `thread_id`, and attempts unchanged. `release` is not called for that error.
-- [ ] A harness that always raises `ModelRateLimitError`, with the test retry policy, leaves the claim `in_progress` with attempts unchanged and no decision. A second claim in the same dispatch still finishes. The dispatch itself returns.
-- [ ] A harness that raises `RuntimeError` sends the claim back to `waiting` and is called once more. The second `RuntimeError` leaves it for a handler. Another claim in that dispatch is decided.
-- [ ] Two `work_claim` calls under a patched `PostgresSaver` construct two savers and one shared pool. With no `DATABASE_URL`, a rate-limit retry on one `InMemorySaver` still resumes the same thread.
-- [ ] The pool used for `DATABASE_URL` is `max_size=4` and `timeout=None`. A backend test of the engine is unchanged at pool size 4.
-- [ ] `agent/main.py` no longer imports `create_agent` or the queue middleware. `GET /api/instructions` returns the claim text only. `GET /api/runs/current` and the to-do route are gone. `uv run pytest -q` and `npm run check:ts` pass, and the Playwright queue test no longer looks for a to-do list.
-- [ ] The source of `agent/dispatcher.py` and `agent/graph.py` does not mention `evals`.
+- [x] A dispatcher invoked with a stub harness and N=2 on four claims never has more than two harness calls in progress at once, and it finishes all four. The invoke config's `max_concurrency` is 2.
+- [x] The claims it asks the backend for are the in-progress and waiting queue claims, oldest `submitted_on` first. A decided claim, a claim waiting for sign-off, and a claim left for a handler are absent. A claim id passed as busy is absent.
+- [x] A harness that raises `ModelRateLimitError` once and then succeeds is called again for the same claim. The claim has one decision, the same `thread_id`, and attempts unchanged. `release` is not called for that error.
+- [x] A harness that always raises `ModelRateLimitError`, with the test retry policy, leaves the claim `in_progress` with attempts unchanged and no decision. A second claim in the same dispatch still finishes. The dispatch itself returns.
+- [x] A harness that raises `RuntimeError` sends the claim back to `waiting` and is called once more. The second `RuntimeError` leaves it for a handler. Another claim in that dispatch is decided.
+- [x] Two `work_claim` calls under a patched `PostgresSaver` construct two savers and one shared pool. With no `DATABASE_URL`, a rate-limit retry on one `InMemorySaver` still resumes the same thread.
+- [x] The pool used for `DATABASE_URL` is `max_size=4` and `timeout=None`. A backend test of the engine is unchanged at pool size 4.
+- [x] `agent/main.py` no longer imports `create_agent` or the queue middleware. `GET /api/instructions` returns the claim text only. `GET /api/runs/current` and the to-do route are gone. `uv run pytest -q` and `npm run check:ts` pass, and the Playwright queue test no longer looks for a to-do list.
+- [x] The source of `agent/dispatcher.py` and `agent/graph.py` does not mention `evals`.
 
 ## Phase 3: Starting a dispatch from the dashboard
 

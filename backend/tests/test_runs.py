@@ -1,70 +1,77 @@
+from sqlalchemy import update
+
+from backend.db import claims
 from backend.runs import failure_count
 from backend.tests.test_decisions import APPROVE_1001
 
 RUN_IDS = {
     "create_run",
-    "get_current_run",
-    "put_todos",
-    "put_run_summary",
+    "list_run_claims",
+    "add_run_claims",
     "release_claim",
 }
 
-
-def test_current_run_missing(client):
-    response = client.get("/api/runs/current")
-    assert response.status_code == 404
+DISPATCH = {
+    "kind": "dispatch",
+    "n": 3,
+    "set_name": "",
+    "scope": "",
+    "model": "openai/gpt-6-luna",
+    "reasoning": "low",
+}
 
 
 def test_create_run(client):
-    response = client.post("/api/runs", json={"max_claims": 5})
+    response = client.post("/api/runs", json=DISPATCH)
     assert response.status_code == 200
     run = response.json()
-    assert run["max_claims"] == 5
-    assert run["summary"] is None
-    assert run["items"] == []
-    assert client.get("/api/runs/current").json()["run_id"] == run["run_id"]
+    assert run["kind"] == "dispatch"
+    assert run["n"] == 3
+    assert run["status"] == "running"
+    assert run["claim_ids"] == []
 
 
-def test_put_todos_keeps_order(client):
-    run_id = client.post("/api/runs", json={"max_claims": 5}).json()["run_id"]
-    response = client.put(
-        f"/api/runs/{run_id}/todos",
-        json={
-            "items": [
-                {"claim_id": "CLM-1001", "status": "todo"},
-                {"claim_id": "CLM-1002", "status": "in_progress"},
-            ]
-        },
-    )
-    assert response.status_code == 200
-    assert client.get("/api/runs/current").json()["items"] == [
-        {"claim_id": "CLM-1001", "status": "todo"},
-        {"claim_id": "CLM-1002", "status": "in_progress"},
+def test_run_claims_are_oldest_waiting_and_in_progress(client, engine):
+    with engine.begin() as conn:
+        conn.execute(
+            update(claims)
+            .where(claims.c.claim_id == "CLM-1001")
+            .values(status="in_progress")
+        )
+        conn.execute(
+            update(claims)
+            .where(claims.c.claim_id == "CLM-1002")
+            .values(status="waiting_for_sign_off")
+        )
+        conn.execute(
+            update(claims)
+            .where(claims.c.claim_id == "CLM-1003")
+            .values(status="left_for_handler")
+        )
+        conn.execute(
+            update(claims)
+            .where(claims.c.claim_id == "CLM-1004")
+            .values(status="decided")
+        )
+    run_id = client.post("/api/runs", json=DISPATCH).json()["run_id"]
+    found = client.get(f"/api/runs/{run_id}/claims").json()
+    ids = [row["claim_id"] for row in found]
+    queue = client.get("/api/claims").json()
+    expected = [
+        row["claim_id"]
+        for row in sorted(
+            (row for row in queue if row["status"] in {"waiting", "in_progress"}),
+            key=lambda row: (row["submitted_on"], row["claim_id"]),
+        )
     ]
-
-
-def test_summary_is_stored(client):
-    run_id = client.post("/api/runs", json={"max_claims": 5}).json()["run_id"]
-    response = client.post(
-        f"/api/runs/{run_id}/summary",
-        json={"summary": "Decided one claim."},
+    assert ids == expected
+    assert "CLM-1002" not in ids
+    assert "CLM-1003" not in ids
+    assert "CLM-1004" not in ids
+    stored = client.post(
+        f"/api/runs/{run_id}/claims", json={"claim_ids": ["CLM-1001", "CLM-1005"]}
     )
-    assert response.status_code == 200
-    assert client.get("/api/runs/current").json()["summary"] == "Decided one claim."
-
-
-def test_bad_todo_rejected(client):
-    run_id = client.post("/api/runs", json={"max_claims": 5}).json()["run_id"]
-    skipped = client.put(
-        f"/api/runs/{run_id}/todos",
-        json={"items": [{"claim_id": "CLM-1001", "status": "skipped"}]},
-    )
-    assert skipped.status_code == 409
-    missing = client.put(
-        f"/api/runs/{run_id}/todos",
-        json={"items": [{"claim_id": "CLM-9999", "status": "todo"}]},
-    )
-    assert missing.status_code == 409
+    assert stored.json()["claim_ids"] == ["CLM-1001", "CLM-1005"]
 
 
 def test_release_counts_failures(client, engine):

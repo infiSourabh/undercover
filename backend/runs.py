@@ -1,4 +1,4 @@
-"""Queue runs, to-do lists, and releasing a claim that was not decided."""
+"""Dispatches, evaluations, and releasing a claim that was not decided."""
 
 from __future__ import annotations
 
@@ -7,75 +7,58 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine, delete, insert, select, update
 
-from backend.actions import StoreError, _claim_row
-from backend.db import claim_failures, claims, decisions, runs, todos
+from backend.actions import StoreError, _claim_row, now
+from backend.db import claim_failures, claims, decisions, run_claims, runs
 from backend.store import get_claim
 
-TODO_STATUSES = {"todo", "in_progress", "done", "left_for_handler"}
+QUEUE_STATUSES = ("in_progress", "waiting")
 
 
-def create_run(engine: Engine, max_claims: int) -> dict[str, Any]:
-    """Store a run. This does not start the agent."""
+def create_run(engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+    """Store a dispatch or an evaluation. This does not start the agent."""
     run_id = str(uuid.uuid4())
     with engine.begin() as conn:
-        conn.execute(insert(runs).values(run_id=run_id, max_claims=max_claims))
+        conn.execute(
+            insert(runs).values(
+                run_id=run_id,
+                kind=body["kind"],
+                n=body["n"],
+                set_name=body["set_name"],
+                scope=body["scope"],
+                model=body["model"],
+                reasoning=body["reasoning"],
+                status="running",
+                started_at=now(),
+            )
+        )
     return _saved_run(engine, run_id)
 
 
-def current_run(engine: Engine) -> dict[str, Any]:
-    """Return the latest run."""
+def list_run_claims(engine: Engine, run_id: str) -> list[dict[str, str]]:
+    """Return the claims a dispatch should work, oldest submitted first."""
     with engine.connect() as conn:
-        run_id = conn.execute(
-            select(runs.c.run_id).order_by(runs.c.id.desc()).limit(1)
-        ).scalar()
-        if run_id is None:
-            raise StoreError(404, "No run yet.")
-        return _run(conn, run_id)
+        _require_run(conn, run_id)
+        rows = conn.execute(
+            select(claims.c.claim_id, claims.c.status)
+            .where(claims.c.status.in_(QUEUE_STATUSES))
+            .order_by(claims.c.submitted_on, claims.c.claim_id)
+        )
+    return [{"claim_id": row.claim_id, "status": row.status} for row in rows]
 
 
-def put_todos(
-    engine: Engine, run_id: str, items: list[dict[str, str]]
-) -> dict[str, Any]:
-    """Replace the to-do list for a run."""
+def add_run_claims(engine: Engine, run_id: str, claim_ids: list[str]) -> dict[str, Any]:
+    """Store the claims a run took, in order."""
     with engine.begin() as conn:
         _require_run(conn, run_id)
-        seen: set[str] = set()
-        for item in items:
-            claim_id = item["claim_id"]
-            if item["status"] not in TODO_STATUSES:
-                raise StoreError(409, f"Status {item['status']} is not a to-do status.")
-            if claim_id in seen:
-                raise StoreError(409, f"Claim {claim_id} is already on the list.")
-            seen.add(claim_id)
-            found = conn.execute(
-                select(claims.c.claim_id).where(claims.c.claim_id == claim_id)
-            ).first()
-            if found is None:
-                raise StoreError(409, f"Claim {claim_id} not found.")
-        conn.execute(delete(todos).where(todos.c.run_id == run_id))
-        if items:
+        conn.execute(delete(run_claims).where(run_claims.c.run_id == run_id))
+        if claim_ids:
             conn.execute(
-                insert(todos),
+                insert(run_claims),
                 [
-                    {
-                        "run_id": run_id,
-                        "position": position,
-                        "claim_id": item["claim_id"],
-                        "status": item["status"],
-                    }
-                    for position, item in enumerate(items)
+                    {"run_id": run_id, "position": position, "claim_id": claim_id}
+                    for position, claim_id in enumerate(claim_ids)
                 ],
             )
-    return _saved_run(engine, run_id)
-
-
-def put_summary(engine: Engine, run_id: str, summary: str) -> dict[str, Any]:
-    """Store the handlers' summary for a run."""
-    with engine.begin() as conn:
-        _require_run(conn, run_id)
-        conn.execute(
-            update(runs).where(runs.c.run_id == run_id).values(summary=summary)
-        )
     return _saved_run(engine, run_id)
 
 
@@ -137,14 +120,21 @@ def _run(conn: Connection, run_id: str) -> dict[str, Any]:
     run = conn.execute(select(runs).where(runs.c.run_id == run_id)).first()
     if run is None:
         raise StoreError(404, f"Run {run_id} not found.")
-    items = conn.execute(
-        select(todos.c.claim_id, todos.c.status)
-        .where(todos.c.run_id == run_id)
-        .order_by(todos.c.position)
+    taken = conn.execute(
+        select(run_claims.c.claim_id)
+        .where(run_claims.c.run_id == run_id)
+        .order_by(run_claims.c.position)
     )
     return {
         "run_id": run.run_id,
-        "max_claims": run.max_claims,
-        "summary": run.summary,
-        "items": [{"claim_id": row.claim_id, "status": row.status} for row in items],
+        "kind": run.kind,
+        "n": run.n,
+        "set_name": run.set_name,
+        "scope": run.scope,
+        "model": run.model,
+        "reasoning": run.reasoning,
+        "status": run.status,
+        "started_at": run.started_at,
+        "finished_at": run.finished_at,
+        "claim_ids": [row.claim_id for row in taken],
     }

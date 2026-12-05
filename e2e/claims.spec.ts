@@ -90,28 +90,6 @@ test("a sign-off on the dashboard reaches the agent's service", async ({
   await expect(page.getByText(/Dana Whitfield signed off on /)).toBeVisible();
 });
 
-test("the queue shows the to-do list for the current run", async ({
-  page,
-  request,
-}) => {
-  const created = await request.post("/api/runs", { data: { max_claims: 5 } });
-  const run = (await created.json()) as { run_id: string };
-  await request.put(`/api/runs/${run.run_id}/todos`, {
-    data: {
-      items: [
-        { claim_id: "CLM-1001", status: "done" },
-        { claim_id: "CLM-1002", status: "left_for_handler" },
-      ],
-    },
-  });
-  await page.goto("/");
-  const list = page.locator(".run-list");
-  await expect(list).toContainText("CLM-1001");
-  await expect(list).toContainText("Done");
-  await expect(list).toContainText("CLM-1002");
-  await expect(list).toContainText("Left for a handler");
-});
-
 test("a claim shows the section the agent read", async ({ page, request }) => {
   await request.post("/api/claims/CLM-1003/activity", {
     data: { message: "Read policy wording: 3. Trip Delay" },
@@ -126,7 +104,7 @@ test("instructions are read-only", async ({ page }) => {
   await page.goto("/instructions");
   await expect(
     page.getByRole("heading", { name: "Running the queue" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
     page.getByRole("heading", { name: "Working a claim" }),
   ).toBeVisible();

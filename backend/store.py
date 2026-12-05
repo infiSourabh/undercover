@@ -23,7 +23,6 @@ from backend.db import (
     sign_offs,
 )
 
-QUEUE_INSTRUCTIONS_PATH = Path(__file__).resolve().parent / "instructions_queue.md"
 CLAIM_INSTRUCTIONS_PATH = Path(__file__).resolve().parent / "instructions_claim.md"
 
 POLICY_COLUMNS = [
@@ -67,11 +66,8 @@ LIMITS = [
 
 
 def instructions() -> dict[str, str]:
-    """Return the queue instructions and the claim instructions."""
-    return {
-        "queue": QUEUE_INSTRUCTIONS_PATH.read_text(encoding="utf-8"),
-        "claim": CLAIM_INSTRUCTIONS_PATH.read_text(encoding="utf-8"),
-    }
+    """Return the claim agent's instructions."""
+    return {"claim": CLAIM_INSTRUCTIONS_PATH.read_text(encoding="utf-8")}
 
 
 def list_claims(engine: Engine) -> list[dict[str, Any]]:

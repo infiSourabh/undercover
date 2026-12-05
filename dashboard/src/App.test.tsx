@@ -3,7 +3,6 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { queueClaim } from "./testFixtures";
-import type { QueueRun } from "./types";
 
 afterEach(() => {
   cleanup();
@@ -19,12 +18,6 @@ function renderApp(path = "/") {
   );
 }
 
-function urlOf(input: RequestInfo | URL): string {
-  if (typeof input === "string") return input;
-  if (input instanceof URL) return input.href;
-  return input.url;
-}
-
 function jsonResponse(data: unknown, status = 200): Promise<Response> {
   return Promise.resolve(
     new Response(JSON.stringify(data), {
@@ -34,24 +27,10 @@ function jsonResponse(data: unknown, status = 200): Promise<Response> {
   );
 }
 
-const currentRun: QueueRun = {
-  run_id: "run-1",
-  max_claims: 5,
-  summary: null,
-  items: [
-    { claim_id: "CLM-1001", status: "todo" },
-    { claim_id: "CLM-1002", status: "left_for_handler" },
-  ],
-};
-
 it("shows the queue with a waiting claim", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn((input: RequestInfo | URL) => {
-      const url = urlOf(input);
-      if (url.includes("/runs/current")) return jsonResponse("missing", 404);
-      return jsonResponse([queueClaim]);
-    }),
+    vi.fn(() => jsonResponse([queueClaim])),
   );
   renderApp("/");
   expect(await screen.findByText("CLM-1001")).toBeDefined();
@@ -61,44 +40,10 @@ it("shows the queue with a waiting claim", async () => {
   expect(screen.getByText("Not decided")).toBeDefined();
 });
 
-it("shows the to-do list for the current run", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((input: RequestInfo | URL) => {
-      const url = urlOf(input);
-      if (url.includes("/runs/current")) return jsonResponse(currentRun);
-      return jsonResponse([queueClaim]);
-    }),
-  );
-  renderApp("/");
-  expect(await screen.findByText("To do")).toBeDefined();
-  expect(screen.getByText("Left for a handler")).toBeDefined();
-  expect(screen.getByText("Up to 5 claims")).toBeDefined();
-  expect(screen.getAllByText("CLM-1001").length).toBeGreaterThan(0);
-  expect(screen.getByText("CLM-1002")).toBeDefined();
-});
-
-it("shows no run yet when the queue has not started", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((input: RequestInfo | URL) => {
-      const url = urlOf(input);
-      if (url.includes("/runs/current")) return jsonResponse("missing", 404);
-      return jsonResponse([]);
-    }),
-  );
-  renderApp("/");
-  expect(await screen.findByText("No run yet")).toBeDefined();
-});
-
 it("starts in dark mode and toggles to light", () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn((input: RequestInfo | URL) => {
-      const url = urlOf(input);
-      if (url.includes("/runs/current")) return jsonResponse("missing", 404);
-      return jsonResponse([]);
-    }),
+    vi.fn(() => jsonResponse([])),
   );
   renderApp("/");
   expect(document.documentElement.getAttribute("data-theme")).toBe("dark");

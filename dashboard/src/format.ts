@@ -1,17 +1,10 @@
-import type { ClaimStatus, Outcome, TodoStatus } from "./types";
+import type { ClaimStatus, Outcome } from "./types";
 
 const STATUS_LABELS: Record<ClaimStatus, string> = {
   waiting: "Waiting",
   in_progress: "In progress",
   waiting_for_sign_off: "Waiting for sign-off",
   decided: "Decided",
-  left_for_handler: "Left for a handler",
-};
-
-const TODO_LABELS: Record<TodoStatus, string> = {
-  todo: "To do",
-  in_progress: "In progress",
-  done: "Done",
   left_for_handler: "Left for a handler",
 };
 
@@ -40,10 +33,6 @@ export function usd(amount: number): string {
 
 export function statusLabel(status: ClaimStatus): string {
   return STATUS_LABELS[status];
-}
-
-export function todoLabel(status: TodoStatus): string {
-  return TODO_LABELS[status];
 }
 
 export function outcomeLabel(outcome: Outcome): string {

@@ -133,8 +133,5 @@ export const claim1002: Claim = {
   payment: null,
 };
 
-export const queueInstructions =
-  "You are the UnderCover Agent working the claims queue. This run may take on at most {cap} claims.";
-
 export const claimInstructions =
   "You are the UnderCover Agent. You decide one travel insurance claim. Read a section before you rely on it.";

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { getJson } from "./api";
-import { claimType, mediumDate, statusLabel, todoLabel, usd } from "./format";
-import type { ClaimStatus, QueueClaim, QueueRun } from "./types";
+import { claimType, mediumDate, statusLabel, usd } from "./format";
+import type { ClaimStatus, QueueClaim } from "./types";
 
 const STATUSES: ClaimStatus[] = [
   "waiting",
@@ -14,7 +14,6 @@ const STATUSES: ClaimStatus[] = [
 
 export function QueuePage() {
   const [claims, setClaims] = useState<QueueClaim[]>([]);
-  const [run, setRun] = useState<QueueRun | null>(null);
 
   useEffect(() => {
     let ignore = false;
@@ -22,13 +21,6 @@ export function QueuePage() {
       void getJson<QueueClaim[]>("/api/claims").then((next) => {
         if (!ignore) setClaims(next);
       });
-      void getJson<QueueRun>("/api/runs/current")
-        .then((next) => {
-          if (!ignore) setRun(next);
-        })
-        .catch(() => {
-          if (!ignore) setRun(null);
-        });
     };
     load();
     const timer = window.setInterval(load, 1000);
@@ -51,7 +43,6 @@ export function QueuePage() {
           ))}
         </ul>
       </div>
-      <RunList run={run} />
       <ul className="queue-list">
         {claims.map((claim) => (
           <li key={claim.claim_id} className="queue-row">
@@ -91,28 +82,5 @@ export function QueuePage() {
         ))}
       </ul>
     </section>
-  );
-}
-
-function RunList({ run }: Readonly<{ run: QueueRun | null }>) {
-  if (run === null) {
-    return <p>No run yet</p>;
-  }
-  return (
-    <div>
-      <h3>This run</h3>
-      <p className="muted">Up to {run.max_claims} claims</p>
-      <ul className="run-list">
-        {run.items.map((item) => (
-          <li key={item.claim_id}>
-            <span className="claim-id">{item.claim_id}</span>
-            <span className={`pill ${item.status}`}>
-              {todoLabel(item.status)}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {run.summary !== null ? <p>{run.summary}</p> : null}
-    </div>
   );
 }

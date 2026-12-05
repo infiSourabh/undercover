@@ -15,6 +15,7 @@ from functools import cache
 from typing import Annotated, Any, Literal, TypedDict
 
 import httpx
+from langchain_core.exceptions import ModelRateLimitError, ModelTimeoutError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -24,7 +25,12 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
-from langgraph.types import Command, RetryPolicy, interrupt
+from langgraph.types import (
+    Command,
+    RetryPolicy,
+    default_retry_on,  # pyright: ignore[reportPrivateImportUsage]
+    interrupt,
+)
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
@@ -34,7 +40,16 @@ from agent.tools import CLAIM_TOOLS, _money, _stage, tracing
 
 MAX_MODEL_CALLS = 30
 SCHEMA = "undercover"
-RETRY = RetryPolicy(max_attempts=3)
+PASSES = (ModelRateLimitError, ModelTimeoutError)
+
+
+def _retry_on(exc: Exception) -> bool:
+    if isinstance(exc, PASSES):
+        return False
+    return default_retry_on(exc)
+
+
+RETRY = RetryPolicy(max_attempts=3, retry_on=_retry_on)
 
 
 class ClaimDecision(BaseModel):
@@ -67,15 +82,17 @@ class ClaimState(TypedDict):
 
 
 @cache
-def checkpointer() -> BaseCheckpointSaver:
-    """Postgres in the undercover schema when DATABASE_URL is set, else in memory."""
-    url = os.getenv("DATABASE_URL")
-    if not url:
-        return InMemorySaver()
+def _memory() -> InMemorySaver:
+    return InMemorySaver()
+
+
+@cache
+def _pool() -> ConnectionPool:
     pool = ConnectionPool(
-        url,
+        os.environ["DATABASE_URL"],
         min_size=1,
-        max_size=2,
+        max_size=4,
+        timeout=None,  # pyright: ignore[reportArgumentType]
         kwargs={
             "autocommit": True,
             "prepare_threshold": 0,
@@ -85,7 +102,14 @@ def checkpointer() -> BaseCheckpointSaver:
     )
     with pool.connection() as conn:
         conn.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
-    saver = PostgresSaver(pool)  # pyright: ignore[reportArgumentType]
+    return pool  # pyright: ignore[reportReturnType]
+
+
+def checkpointer() -> BaseCheckpointSaver:
+    """A new Postgres saver on the shared pool, or one in-memory saver."""
+    if not os.getenv("DATABASE_URL"):
+        return _memory()
+    saver = PostgresSaver(_pool())  # pyright: ignore[reportArgumentType]
     saver.setup()
     return saver
 
@@ -321,12 +345,21 @@ def work(
                     f"/api/claims/{claim_id}/start", json={"thread_id": thread_id}
                 ).raise_for_status()
             run(claim_id, thread_id, llm, run_id)
+    except PASSES:
+        raise
     except Exception as exc:  # noqa: BLE001 - one bad claim must not stop the run
         _stage(claim_id, f"failed: {exc}")
     claim = _load(claim_id)
     if claim["decision"] is not None:
         return report(claim), "done"
     return release(claim)
+
+
+def work_claim(
+    claim_id: str, run_id: str, llm: BaseChatModel | None = None
+) -> tuple[str, str]:
+    """Work one claim for a dispatch. A rate limit or a timeout is not settled."""
+    return work(claim_id, llm, run_id)
 
 
 def release(claim: dict[str, Any]) -> tuple[str, str]:
