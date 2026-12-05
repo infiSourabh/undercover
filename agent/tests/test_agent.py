@@ -28,7 +28,7 @@ def _queue(*steps) -> list[AIMessage]:
 
 
 def _fake_run(client, worked: list[str], fail: frozenset[str] = frozenset()):
-    def fake_run(claim_id: str, thread_id: str, llm=None) -> str:
+    def fake_run(claim_id: str, thread_id: str, llm=None, run_id: str = "") -> str:
         worked.append(claim_id)
         if claim_id in fail:
             raise RuntimeError("model failed")
@@ -127,7 +127,7 @@ def test_second_work_does_not_decide_again(monkeypatch, backend, saver):
     monkeypatch.setattr(main, "catch_up", lambda: None)
     worked: list[str] = []
 
-    def fake_run(claim_id: str, thread_id: str, llm=None) -> str:
+    def fake_run(claim_id: str, thread_id: str, llm=None, run_id: str = "") -> str:
         worked.append(claim_id)
         backend.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
         backend.post("/api/claims/CLM-1001/payment", json={"amount": 420})
@@ -187,7 +187,7 @@ def test_model_name(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
     default = tools.model()
-    assert default.model_name == "deepseek/deepseek-v4.1-flash"
+    assert default.model_name == "openai/gpt-6-luna"
     assert default.reasoning_effort == "low"
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
     override = tools.model()

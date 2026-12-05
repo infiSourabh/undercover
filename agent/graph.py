@@ -9,6 +9,7 @@ sign-off.
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from functools import cache
 from typing import Annotated, Any, Literal, TypedDict
@@ -62,6 +63,7 @@ class ClaimState(TypedDict):
     needs_sign_off: bool
     signed_off_by: str
     signed_off_at: str
+    run_id: str
 
 
 @cache
@@ -91,6 +93,37 @@ def checkpointer() -> BaseCheckpointSaver:
 def _activity(claim_id: str, message: str) -> None:
     with tools.backend() as client:
         client.post(f"/api/claims/{claim_id}/activity", json={"message": message})
+
+
+def _usage(state: ClaimState, message: Any) -> None:
+    usage = (getattr(message, "response_metadata", None) or {}).get("token_usage")
+    if not usage:
+        return
+    with tools.backend() as client:
+        client.post(
+            f"/api/claims/{state['claim_id']}/usage",
+            json={
+                "run_id": state.get("run_id", ""),
+                "prompt_tokens": usage["prompt_tokens"],
+                "completion_tokens": usage["completion_tokens"],
+                "cost": usage["cost"],
+            },
+        ).raise_for_status()
+
+
+def _invoke(compiled, payload, config, claim_id: str, run_id: str):
+    started = time.perf_counter()
+    try:
+        return compiled.invoke(payload, config, durability="sync")
+    finally:
+        with tools.backend() as client:
+            client.post(
+                f"/api/claims/{claim_id}/time",
+                json={
+                    "run_id": run_id,
+                    "seconds": time.perf_counter() - started,
+                },
+            ).raise_for_status()
 
 
 def record(state: ClaimState):
@@ -157,12 +190,13 @@ def after_record(state: ClaimState):
 def build_graph(llm: BaseChatModel, prompt: str, saver: BaseCheckpointSaver):
     """Build the claim graph with its nodes and edges."""
     model_with_tools = llm.bind_tools(CLAIM_TOOLS)
-    decider = llm.with_structured_output(ClaimDecision)
+    decider = llm.with_structured_output(ClaimDecision, include_raw=True)
     system_message = SystemMessage(prompt)
 
     def agent(state: ClaimState):
         """Call the model with the conversation so far."""
         reply = model_with_tools.invoke([system_message, *state["messages"]])
+        _usage(state, reply)
         return {"messages": [reply], "model_calls": state["model_calls"] + 1}
 
     def decide(state: ClaimState):
@@ -174,7 +208,10 @@ def build_graph(llm: BaseChatModel, prompt: str, saver: BaseCheckpointSaver):
                 HumanMessage("Record your decision on this claim."),
             ]
         )
-        decision = ClaimDecision.model_validate(result).model_dump()
+        parsed = result["parsed"] if isinstance(result, dict) else result
+        if isinstance(result, dict):
+            _usage(state, result["raw"])
+        decision = ClaimDecision.model_validate(parsed).model_dump()
         return {"decision": decision, "model_calls": state["model_calls"] + 1}
 
     builder = StateGraph(ClaimState)
@@ -206,17 +243,23 @@ def claim_graph(llm: BaseChatModel | None = None) -> CompiledStateGraph:
     return build_graph(llm or tools.model(), prompt, checkpointer())
 
 
-def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
+def run(
+    claim_id: str,
+    thread_id: str,
+    llm: BaseChatModel | None = None,
+    run_id: str = "",
+) -> str:
     """Run one fresh attempt on a claim, on a new thread, until it ends or pauses."""
-    graph = claim_graph(llm)
+    compiled = claim_graph(llm)
     start = {
         "messages": [HumanMessage(f"Claim {claim_id}")],
         "claim_id": claim_id,
         "model_calls": 0,
         "decision": {},
         "needs_sign_off": False,
+        "run_id": run_id,
     }
-    graph.invoke(start, tracing(claim_id, thread_id), durability="sync")
+    _invoke(compiled, start, tracing(claim_id, thread_id), claim_id, run_id)
     return thread_id
 
 
@@ -226,16 +269,17 @@ def resume(claim: dict[str, Any], llm: BaseChatModel | None = None) -> bool:
     graph = claim_graph(llm)
     config = tracing(claim_id, claim["thread_id"])
     state = graph.get_state(config)
+    run_id = str(state.values.get("run_id", ""))
     if state.interrupts and claim["sign_off"] is not None:
         answer = {
             "handler_id": claim["sign_off"]["handler_id"],
             "signed_off_at": claim["sign_off"]["signed_off_at"],
         }
-        graph.invoke(Command(resume=answer), config, durability="sync")
+        _invoke(graph, Command(resume=answer), config, claim_id, run_id)
         return True
     if state.next and not state.interrupts:
         _activity(claim_id, "Carried on from the last saved step.")
-        graph.invoke(None, config, durability="sync")
+        _invoke(graph, None, config, claim_id, run_id)
         return True
     return False
 
@@ -256,7 +300,9 @@ def report(claim: dict[str, Any]) -> str:
     return line
 
 
-def work(claim_id: str, llm: BaseChatModel | None = None) -> tuple[str, str]:
+def work(
+    claim_id: str, llm: BaseChatModel | None = None, run_id: str = ""
+) -> tuple[str, str]:
     """Carry on a stopped or signed-off claim, or start a fresh attempt.
 
     Returns the one-line report and the to-do status for the claim.
@@ -274,7 +320,7 @@ def work(claim_id: str, llm: BaseChatModel | None = None) -> tuple[str, str]:
                 client.post(
                     f"/api/claims/{claim_id}/start", json={"thread_id": thread_id}
                 ).raise_for_status()
-            run(claim_id, thread_id, llm)
+            run(claim_id, thread_id, llm, run_id)
     except Exception as exc:  # noqa: BLE001 - one bad claim must not stop the run
         _stage(claim_id, f"failed: {exc}")
     claim = _load(claim_id)

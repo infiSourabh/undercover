@@ -40,6 +40,7 @@ from backend.store import (
 )
 from backend.store import get_claim as load_claim
 from backend.store import read_section as load_section
+from backend.usage import record_time, record_usage
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -92,6 +93,18 @@ class SummaryBody(BaseModel):
 
 class ReleaseBody(BaseModel):
     result: str
+
+
+class UsageBody(BaseModel):
+    run_id: str
+    prompt_tokens: int
+    completion_tokens: int
+    cost: float
+
+
+class TimeBody(BaseModel):
+    run_id: str
+    seconds: float
 
 
 class PayoutBody(BaseModel):
@@ -237,6 +250,18 @@ def post_todos(run_id: str, body: TodosBody, request: Request) -> dict[str, Any]
 def post_summary(run_id: str, body: SummaryBody, request: Request) -> dict[str, Any]:
     """Store the summary for a run."""
     return _call(put_summary, _db(request), run_id, body.summary)
+
+
+@router.post("/api/claims/{claim_id}/usage", operation_id="record_usage")
+def post_usage(claim_id: str, body: UsageBody, request: Request) -> dict[str, Any]:
+    """Record the tokens and cost of one model reply."""
+    return _call(record_usage, _db(request), claim_id, body.model_dump())
+
+
+@router.post("/api/claims/{claim_id}/time", operation_id="record_time")
+def post_time(claim_id: str, body: TimeBody, request: Request) -> dict[str, Any]:
+    """Record the time the agent spent working a claim."""
+    return _call(record_time, _db(request), claim_id, body.run_id, body.seconds)
 
 
 @router.post("/api/claims/{claim_id}/release", operation_id="release_claim")

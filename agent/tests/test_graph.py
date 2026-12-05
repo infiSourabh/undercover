@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,7 @@ from langchain_core.messages import AIMessage
 from agent import graph
 from agent.tests.conftest import call, decision, stub
 from backend.tests.test_decisions import APPROVE_1001
+from backend.usage import time_segments, usage_rows, usage_total
 
 
 def _messages(client, claim_id: str) -> list[str]:
@@ -125,6 +127,61 @@ def test_decided_claim_is_not_worked_again(backend, saver):
     model = stub()
     assert graph.work("CLM-1001", model)[1] == "done"
     assert model.calls == 0
+
+
+def _priced(message, cost):
+    message.response_metadata = {
+        "token_usage": {"prompt_tokens": 10, "completion_tokens": 4, "cost": cost}
+    }
+    return message
+
+
+def test_model_replies_record_usage_on_their_run(backend, saver, engine):
+    text = _priced(AIMessage(content="Approve, 420."), 0.02)
+    choice = _priced(decision("approve", 420), 0.03)
+    graph.work("CLM-1001", stub(*_approve(420)[:2], text, choice))
+    assert usage_rows(engine, "CLM-1001") == [
+        {"run_id": None, "prompt_tokens": 10, "completion_tokens": 4, "cost": 0.02},
+        {"run_id": None, "prompt_tokens": 10, "completion_tokens": 4, "cost": 0.03},
+    ]
+    other = _priced(AIMessage(content="Approve, 186."), 0.05)
+    graph.work(
+        "CLM-1004",
+        stub(
+            call("get_claim", claim_id="CLM-1004"),
+            other,
+            decision("approve", 186),
+        ),
+        run_id="run-1",
+    )
+    assert usage_total(engine, "run-1") == 0.05
+    assert usage_total(engine, "") == 0.05
+
+
+def test_a_reply_without_usage_still_decides(backend, saver, engine):
+    graph.work("CLM-1001", stub(*_approve(420)))
+    assert usage_rows(engine, "CLM-1001") == []
+    assert backend.get("/api/claims/CLM-1001").json()["status"] == "decided"
+
+
+def test_working_time_leaves_out_the_sign_off_wait(backend, saver, engine):
+    graph.work("CLM-1001", stub(*_approve(420)))
+    finished = time_segments(engine, "CLM-1001")
+    assert len(finished) == 1
+    assert finished[0] > 0
+
+    graph.work(
+        "CLM-1002", stub(AIMessage(content="Approve 1150."), decision("approve", 1150))
+    )
+    paused = time_segments(engine, "CLM-1002")
+    assert len(paused) == 1
+    time.sleep(0.3)
+    backend.post("/api/claims/CLM-1002/sign-off", json={"handler_id": "HND-01"})
+    graph.work("CLM-1002", stub())
+    resumed = time_segments(engine, "CLM-1002")
+    assert len(resumed) == 2
+    assert resumed[0] == paused[0]
+    assert resumed[1] < 0.2
 
 
 def test_postgres_checkpointer_uses_the_schema(monkeypatch):

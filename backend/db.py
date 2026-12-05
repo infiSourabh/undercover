@@ -186,6 +186,24 @@ claim_failures = Table(
     Column("claim_id", String, primary_key=True),
     Column("failures", Integer, nullable=False),
 )
+model_usage = Table(
+    "model_usage",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("claim_id", String, nullable=False),
+    Column("run_id", Text),
+    Column("prompt_tokens", Integer, nullable=False),
+    Column("completion_tokens", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+)
+claim_time = Table(
+    "claim_time",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("claim_id", String, nullable=False),
+    Column("run_id", Text),
+    Column("seconds", Float, nullable=False),
+)
 
 
 def database_url() -> str:
