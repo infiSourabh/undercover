@@ -3,6 +3,7 @@ import { NavLink, Route, Routes } from "react-router";
 import { ClaimPage } from "./ClaimPage";
 import { InstructionsPage } from "./InstructionsPage";
 import { QueuePage } from "./QueuePage";
+import { ScoreboardPage } from "./ScoreboardPage";
 
 function Header() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
@@ -19,6 +20,7 @@ function Header() {
       </div>
       <nav className="nav">
         <NavLink to="/">Queue</NavLink>
+        <NavLink to="/scoreboard">Scoreboard</NavLink>
         <NavLink to="/instructions">Instructions</NavLink>
         <button
           type="button"
@@ -40,6 +42,8 @@ export function App() {
       <Header />
       <Routes>
         <Route path="/" element={<QueuePage />} />
+        <Route path="/scoreboard" element={<ScoreboardPage />} />
+        <Route path="/scoreboard/:runId" element={<ScoreboardPage />} />
         <Route path="/claims/:claimId" element={<ClaimPage />} />
         <Route path="/instructions" element={<InstructionsPage />} />
       </Routes>

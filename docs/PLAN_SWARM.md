@@ -229,13 +229,13 @@ Five claims, so `decision_accuracy` is 0.4, `accuracy` is 0.4, `cost_of_mistakes
 
 Add `/scoreboard` and the navigation link. The page reads `GET /api/evaluations` and `GET /api/evaluations/{run_id}`. Starting an evaluation posts `POST /api/evaluations`. A 503 and a 409 use the same sentences as the dispatch button.
 
-- [ ] Vitest lists two evaluations newest first, with `decision_accuracy`, `accuracy`, the cost of mistakes, the straight-through rate, model cost per claim, time per claim and the time for the whole run, formatted as percentages, US dollars and seconds.
-- [ ] Vitest opens one evaluation and shows the handler's `approve` / `$100.00` beside the agent's `decline` / `$0.00`, marks that row as a miss, marks an exact match, and links the claim id to `/claims/{claim_id}`.
-- [ ] Vitest starts an evaluation with the held-out set, the tiny scope and N=5, and shows `The agent isn't running.` on a 503.
-- [ ] Playwright: starting that evaluation reaches the stand-in at `/evaluations` with `n` 5, `set_name` `held_out` and `scope` `tiny`.
-- [ ] Playwright: an evaluation the test writes through the API appears on the scoreboard with the fixture's `cost_of_mistakes` of `$1,630.50`, and its claim link opens the copy with no sign-off form.
-- [ ] The queue page's counts are unchanged by that evaluation.
-- [ ] `npm run check` passes with `.env` moved out of the way.
+- [x] Vitest lists two evaluations newest first, with `decision_accuracy`, `accuracy`, the cost of mistakes, the straight-through rate, model cost per claim, time per claim and the time for the whole run, formatted as percentages, US dollars and seconds.
+- [x] Vitest opens one evaluation and shows the handler's `approve` / `$100.00` beside the agent's `decline` / `$0.00`, marks that row as a miss, marks an exact match, and links the claim id to `/claims/{claim_id}`.
+- [x] Vitest starts an evaluation with the held-out set, the tiny scope and N=5, and shows `The agent isn't running.` on a 503.
+- [x] Playwright: starting that evaluation reaches the stand-in at `/evaluations` with `n` 5, `set_name` `held_out` and `scope` `tiny`.
+- [x] Playwright: an evaluation the test writes through the API appears on the scoreboard with the fixture's `cost_of_mistakes` of `$1,630.50`, and its claim link opens the copy with no sign-off form.
+- [x] The queue page's counts are unchanged by that evaluation.
+- [x] `npm run check` passes with `.env` moved out of the way.
 
 ## Phase 6: The documents and the live runs
 

@@ -24,6 +24,18 @@ const CLAIM_TYPES: Record<string, string> = {
   passport: "Passport",
 };
 
+export function percent(share: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "percent",
+    maximumFractionDigits: 0,
+  }).format(share);
+}
+
+export function seconds(value: number): string {
+  const shown = Number.isInteger(value) ? String(value) : value.toFixed(1);
+  return `${shown} seconds`;
+}
+
 export function usd(amount: number): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",

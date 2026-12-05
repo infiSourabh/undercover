@@ -160,6 +160,88 @@ test("starting a dispatch asks the agent and then shows the summary", async ({
   await expect(page.getByText(/Model cost/)).toBeVisible();
 });
 
+test("starting an evaluation asks the agent", async ({ page, request }) => {
+  await page.goto("/scoreboard");
+  await expect(page.getByLabel("Claims at once")).toHaveValue("5");
+  await expect(page.getByLabel("Set")).toHaveValue("held_out");
+  await expect(page.getByLabel("Scope")).toHaveValue("tiny");
+  await page.getByRole("button", { name: "Start evaluation" }).click();
+  await expect
+    .poll(async () => {
+      const response = await request.get("http://127.0.0.1:8003/calls");
+      return (await response.json()) as { path: string; body: unknown }[];
+    })
+    .toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: "/evaluations",
+          body: { n: 5, set_name: "held_out", scope: "tiny" },
+        }),
+      ]),
+    );
+});
+
+test("an evaluation shows on the scoreboard and the queue is unchanged", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "CLM-1003" })).toBeVisible();
+  const before = (await page.locator(".stats .pill").allInnerTexts()).map(
+    (text) => text.replaceAll(/\s+/g, " ").trim(),
+  );
+  const created = await request.post("/api/runs", {
+    data: {
+      kind: "evaluation",
+      n: 5,
+      set_name: "queue",
+      scope: "tiny",
+      model: "openai/gpt-6-luna",
+      reasoning: "low",
+    },
+  });
+  expect(created.ok()).toBeTruthy();
+  const run = (await created.json()) as { run_id: string };
+  const scored = (await (
+    await request.get(`/api/evaluations/${run.run_id}`)
+  ).json()) as {
+    claims: { claim_id: string; source_claim_id: string }[];
+  };
+  const copy = Object.fromEntries(
+    scored.claims.map((row) => [row.source_claim_id, row.claim_id]),
+  );
+  const note = { explanation: "Fixture.", policy_section: "3. Trip Delay" };
+  for (const [source, outcome, payout] of [
+    ["CLM-1021", "approve", 825.5],
+    ["CLM-1020", "decline", 0],
+    ["CLM-1015", "approve", 80],
+    ["CLM-1017", "refer", 0],
+  ] as const) {
+    const decision = await request.post(
+      `/api/claims/${copy[source]}/decision`,
+      {
+        data: { ...note, outcome, payout },
+      },
+    );
+    expect(decision.ok()).toBeTruthy();
+  }
+  const finished = await request.post(`/api/runs/${run.run_id}/finish`, {
+    data: { status: "finished" },
+  });
+  expect(finished.ok()).toBeTruthy();
+  await page.goto("/scoreboard");
+  await expect(page.getByText("$1,630.50")).toBeVisible();
+  await page.getByRole("link", { name: "Open" }).click();
+  await page.getByRole("link", { name: copy["CLM-1015"] }).click();
+  await expect(page.getByRole("button", { name: "Sign off" })).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "CLM-1003" })).toBeVisible();
+  const after = (await page.locator(".stats .pill").allInnerTexts()).map(
+    (text) => text.replaceAll(/\s+/g, " ").trim(),
+  );
+  expect(after).toEqual(before);
+});
+
 test("dark mode is the default", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");

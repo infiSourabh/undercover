@@ -30,6 +30,36 @@ export interface DispatchRun {
   still_in_progress?: string[];
 }
 
+export interface EvaluationClaim {
+  claim_id: string;
+  source_claim_id: string;
+  status: ClaimStatus;
+  finished: boolean;
+  outcome: Outcome | null;
+  payout: number | null;
+  handler_outcome: Outcome;
+  handler_payout: number;
+  miss: boolean;
+}
+
+export interface EvaluationRun {
+  run_id: string;
+  n: number;
+  set_name: "queue" | "held_out";
+  scope: "all" | "tiny";
+  model: string;
+  reasoning: "low" | "none";
+  status: "running" | "finished" | "stopped";
+  decision_accuracy: number;
+  accuracy: number;
+  cost_of_mistakes: number;
+  straight_through: number;
+  model_cost_per_claim: number;
+  seconds_per_claim: number;
+  wall_clock_seconds: number;
+  claims: EvaluationClaim[];
+}
+
 export interface QueueClaim {
   claim_id: string;
   customer_name: string;
