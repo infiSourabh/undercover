@@ -7,6 +7,29 @@ export type ClaimStatus =
 
 export type Outcome = "approve" | "decline" | "refer";
 
+export interface DispatchClaim {
+  claim_id: string;
+  status: ClaimStatus;
+  outcome: Outcome | null;
+  payout: number | null;
+}
+
+export interface DispatchRun {
+  run_id: string;
+  n: number;
+  status: "running" | "finished" | "stopped";
+  model_cost: number;
+  working_seconds: number;
+  wall_clock_seconds: number;
+  claims: DispatchClaim[];
+  approved?: number;
+  declined?: number;
+  referred?: number;
+  waiting_for_sign_off?: { claim_id: string; payout: number }[];
+  left_for_handler?: string[];
+  still_in_progress?: string[];
+}
+
 export interface QueueClaim {
   claim_id: string;
   customer_name: string;

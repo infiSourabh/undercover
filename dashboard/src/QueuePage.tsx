@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type SubmitEvent } from "react";
 import { Link } from "react-router";
-import { getJson } from "./api";
+import { getJson, postJson } from "./api";
 import { claimType, mediumDate, statusLabel, usd } from "./format";
-import type { ClaimStatus, QueueClaim } from "./types";
+import type { ClaimStatus, DispatchRun, QueueClaim } from "./types";
 
 const STATUSES: ClaimStatus[] = [
   "waiting",
@@ -14,6 +14,9 @@ const STATUSES: ClaimStatus[] = [
 
 export function QueuePage() {
   const [claims, setClaims] = useState<QueueClaim[]>([]);
+  const [run, setRun] = useState<DispatchRun | null>(null);
+  const [n, setN] = useState(3);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     let ignore = false;
@@ -21,6 +24,13 @@ export function QueuePage() {
       void getJson<QueueClaim[]>("/api/claims").then((next) => {
         if (!ignore) setClaims(next);
       });
+      void getJson<DispatchRun>("/api/dispatches/current")
+        .then((next) => {
+          if (!ignore) setRun(next);
+        })
+        .catch(() => {
+          if (!ignore) setRun(null);
+        });
     };
     load();
     const timer = window.setInterval(load, 1000);
@@ -29,6 +39,18 @@ export function QueuePage() {
       window.clearInterval(timer);
     };
   }, []);
+
+  async function start(event: SubmitEvent) {
+    event.preventDefault();
+    setNotice("");
+    try {
+      await postJson("/api/dispatches", { n });
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : "The agent isn't running.",
+      );
+    }
+  }
 
   return (
     <section className="panel">
@@ -43,6 +65,28 @@ export function QueuePage() {
           ))}
         </ul>
       </div>
+      <form
+        className="dispatch"
+        onSubmit={(event) => {
+          void start(event);
+        }}
+      >
+        <label>
+          Claims at once
+          <input
+            type="number"
+            min={1}
+            max={25}
+            value={n}
+            onChange={(event) => {
+              setN(Number(event.target.value));
+            }}
+          />
+        </label>
+        <button type="submit">Start dispatch</button>
+      </form>
+      {notice ? <p>{notice}</p> : null}
+      <DispatchPanel run={run} />
       <ul className="queue-list">
         {claims.map((claim) => (
           <li key={claim.claim_id} className="queue-row">
@@ -82,5 +126,41 @@ export function QueuePage() {
         ))}
       </ul>
     </section>
+  );
+}
+
+function DispatchPanel({ run }: Readonly<{ run: DispatchRun | null }>) {
+  if (run === null) {
+    return null;
+  }
+  return (
+    <div>
+      <h3>This dispatch</h3>
+      <ul className="run-list">
+        {run.claims.map((claim) => (
+          <li key={claim.claim_id}>
+            <span className="claim-id">{claim.claim_id}</span>
+            <span className={`pill ${claim.status}`}>
+              {statusLabel(claim.status)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {run.status === "finished" ? (
+        <p>
+          Approved {run.approved} · Declined {run.declined} · Referred{" "}
+          {run.referred}
+          {run.waiting_for_sign_off?.map((claim) => (
+            <span key={claim.claim_id}>
+              {" "}
+              · {claim.claim_id} waiting {usd(claim.payout)}
+            </span>
+          ))}
+        </p>
+      ) : null}
+      <p>
+        Model cost {usd(run.model_cost)} · {run.wall_clock_seconds} seconds
+      </p>
+    </div>
   );
 }

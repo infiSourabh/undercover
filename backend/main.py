@@ -22,7 +22,15 @@ from backend.actions import (
 from backend.actions import decide as store_decide
 from backend.db import database_url, is_seeded, make_engine, seed
 from backend.payout import Benefit, Line, work_out_payout
-from backend.runs import add_run_claims, create_run, list_run_claims, release_claim
+from backend.runs import (
+    add_run_claims,
+    create_run,
+    current_dispatch,
+    finish_run,
+    list_run_claims,
+    release_claim,
+    stop_running,
+)
 from backend.store import (
     approval_limit,
     get_policy,
@@ -79,6 +87,24 @@ class CreateRunBody(BaseModel):
 
 class RunClaimsBody(BaseModel):
     claim_ids: list[str]
+
+
+class DispatchBody(BaseModel):
+    n: int = Field(ge=1, le=25)
+
+
+class EvaluationBody(BaseModel):
+    n: int = Field(ge=1, le=25)
+    set_name: Literal["queue", "held_out"]
+    scope: Literal["all", "tiny"]
+
+
+class StopBody(BaseModel):
+    status: Literal["stopped"]
+
+
+class FinishBody(BaseModel):
+    status: Literal["finished", "stopped"]
 
 
 class ReleaseBody(BaseModel):
@@ -184,6 +210,21 @@ def notify_agent(claim_id: str) -> None:
         logger.warning("The agent could not be reached for %s: %s", claim_id, exc)
 
 
+def ask_agent(path: str, body: dict[str, Any]) -> None:
+    """Forward a start request to the agent's service. This writes no run."""
+    try:
+        response = httpx.post(f"{agent_url()}{path}", json=body, timeout=5)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="The agent isn't running.") from exc
+    if response.status_code == httpx.codes.CONFLICT:
+        detail = "A run is already going."
+        if response.headers.get("content-type", "").startswith("application/json"):
+            detail = str(response.json().get("detail", detail))
+        raise HTTPException(status_code=409, detail=detail)
+    if response.is_error:
+        raise HTTPException(status_code=503, detail="The agent isn't running.")
+
+
 @router.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
 def pay_claim(claim_id: str, body: PaymentBody, request: Request) -> dict[str, Any]:
     """Pay an approved claim when the payout rule allows it."""
@@ -213,6 +254,26 @@ def run_claim(claim_id: str, body: RunBody, request: Request) -> dict[str, str]:
     return {"status": "in_progress"}
 
 
+@router.post("/api/dispatches", operation_id="start_dispatch", status_code=202)
+def post_dispatch(body: DispatchBody) -> dict[str, str]:
+    """Ask the agent's service to start a dispatch. This writes no run."""
+    ask_agent("/dispatches", body.model_dump())
+    return {"status": "accepted"}
+
+
+@router.post("/api/evaluations", operation_id="start_evaluation", status_code=202)
+def post_evaluation(body: EvaluationBody) -> dict[str, str]:
+    """Ask the agent's service to start an evaluation. This writes no run."""
+    ask_agent("/evaluations", body.model_dump())
+    return {"status": "accepted"}
+
+
+@router.get("/api/dispatches/current", operation_id="get_current_dispatch")
+def get_current_dispatch(request: Request) -> dict[str, Any]:
+    """Return the latest dispatch, or 404 when there has not been one."""
+    return _call(current_dispatch, _db(request))
+
+
 @router.post("/api/runs", operation_id="create_run")
 def post_run(body: CreateRunBody, request: Request) -> dict[str, Any]:
     """Store a dispatch or an evaluation."""
@@ -223,6 +284,19 @@ def post_run(body: CreateRunBody, request: Request) -> dict[str, Any]:
 def get_run_claims(run_id: str, request: Request) -> list[dict[str, str]]:
     """Return the claims a run should work, oldest submitted first."""
     return _call(list_run_claims, _db(request), run_id)
+
+
+@router.post("/api/runs/stop", operation_id="stop_running")
+def post_stop(body: StopBody, request: Request) -> dict[str, str]:
+    """Mark every run that is still going as stopped."""
+    del body
+    return stop_running(_db(request))
+
+
+@router.post("/api/runs/{run_id}/finish", operation_id="finish_run")
+def post_finish(run_id: str, body: FinishBody, request: Request) -> dict[str, Any]:
+    """Mark a run finished or stopped."""
+    return _call(finish_run, _db(request), run_id, body.status)
 
 
 @router.post("/api/runs/{run_id}/claims", operation_id="add_run_claims")

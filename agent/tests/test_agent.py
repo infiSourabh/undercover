@@ -90,6 +90,11 @@ def test_tracing_only_with_langfuse_keys(monkeypatch):
     config = tools.tracing("CLM-1001", "thread-1")
     assert config.get("callbacks") == ["handler"]
     assert config.get("metadata") == {"langfuse_session_id": "CLM-1001-thread-1"}
+    tagged = tools.tracing("CLM-1001", "thread-1", "run-1")
+    assert tagged.get("metadata") == {
+        "langfuse_session_id": "CLM-1001-thread-1",
+        "langfuse_tags": ["run-1"],
+    }
 
 
 def test_service_resumes_and_runs(monkeypatch):
@@ -108,4 +113,10 @@ def test_service_resumes_and_runs(monkeypatch):
     assert sorted(worked) == ["CLM-1002", "CLM-1003"]
     paths = client.get("/openapi.json").json()["paths"]
     ids = {op["operationId"] for path in paths.values() for op in path.values()}
-    assert ids == {"health", "run_claim", "resume_claim"}
+    assert ids == {
+        "health",
+        "run_claim",
+        "resume_claim",
+        "start_dispatch",
+        "start_evaluation",
+    }

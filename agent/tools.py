@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import quote
 
 import httpx
@@ -157,12 +157,15 @@ def calculate_payout(
 CLAIM_TOOLS = [get_claim, list_sections, read_section, calculate_payout]
 
 
-def tracing(claim_id: str, thread_id: str) -> RunnableConfig:
+def tracing(claim_id: str, thread_id: str, run_id: str = "") -> RunnableConfig:
     """Return the run config that traces one claim's thread in Langfuse."""
     config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
     if os.getenv("LANGFUSE_PUBLIC_KEY"):
+        metadata: dict[str, Any] = {"langfuse_session_id": f"{claim_id}-{thread_id}"}
+        if run_id:
+            metadata["langfuse_tags"] = [run_id]
         config["callbacks"] = [CallbackHandler()]
-        config["metadata"] = {"langfuse_session_id": f"{claim_id}-{thread_id}"}
+        config["metadata"] = metadata
     return config
 
 

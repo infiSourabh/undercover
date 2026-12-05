@@ -13,7 +13,14 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    throw new Error(response.statusText);
+    let message = response.statusText;
+    try {
+      const detail = (await response.json()) as { detail?: unknown };
+      if (typeof detail.detail === "string") message = detail.detail;
+    } catch {
+      message = response.statusText;
+    }
+    throw new Error(message);
   }
   return response.json() as Promise<T>;
 }

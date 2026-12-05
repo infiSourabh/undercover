@@ -184,16 +184,16 @@ On startup the service marks every `running` run `stopped` before it accepts wor
 
 The stand-in at `e2e/agent_stand_in.ts` records each post's path and parsed body. The sign-off test still finds `/claims/CLM-1002/resume`.
 
-- [ ] `POST /api/dispatches` with `{"n": 3}` against a service whose graph is stubbed returns 202, and the backend then has one dispatch run with `n` 3, `kind` `dispatch`, the model name and `reasoning` `low`. Its claims are the waiting queue, oldest first.
-- [ ] A second `POST /api/dispatches` before the first graph returns is 409, and there is still one run. After the first finishes, a new post is accepted.
-- [ ] With `UNDERCOVER_AGENT` on a closed port, `POST /api/dispatches` is 503 and the detail is `The agent isn't running.` No run row is written.
-- [ ] Restarting the service test client marks a `running` dispatch `stopped`.
-- [ ] A stubbed dispatch that approves one claim, declines one, refers one, leaves one over the limit and leaves one in progress produces a finished summary with those counts, the over-limit claim and its payout under `waiting_for_sign_off`, and the unfinished claim under `still_in_progress`. The model cost is the sum of the usage rows posted with that `run_id`, including a failed attempt's row.
-- [ ] A dispatch whose harness tags the trace config puts `langfuse_tags` of `[run_id]` on the config when the Langfuse key is set, and omits the tag when `run_id` is empty. The session id is still `<claim>-<thread>`.
-- [ ] Vitest renders the queue with N starting at 3, and after a mocked current dispatch shows the claim id, its status, `Approved` 1, the waiting payout, the model cost and the wall-clock time.
-- [ ] Vitest shows `The agent isn't running.` when the start post returns 503, and does not clear the queue.
-- [ ] Playwright: starting a dispatch at 3 reaches the stand-in at `/dispatches` with body `{"n": 3}`. The queue page then shows a dispatch the test finishes through the API, including the summary.
-- [ ] `npm run check` passes with `.env` moved out of the way.
+- [x] `POST /api/dispatches` with `{"n": 3}` against a service whose graph is stubbed returns 202, and the backend then has one dispatch run with `n` 3, `kind` `dispatch`, the model name and `reasoning` `low`. Its claims are the waiting queue, oldest first.
+- [x] A second `POST /api/dispatches` before the first graph returns is 409, and there is still one run. After the first finishes, a new post is accepted.
+- [x] With `UNDERCOVER_AGENT` on a closed port, `POST /api/dispatches` is 503 and the detail is `The agent isn't running.` No run row is written.
+- [x] Restarting the service test client marks a `running` dispatch `stopped`.
+- [x] A stubbed dispatch that approves one claim, declines one, refers one, leaves one over the limit and leaves one in progress produces a finished summary with those counts, the over-limit claim and its payout under `waiting_for_sign_off`, and the unfinished claim under `still_in_progress`. The model cost is the sum of the usage rows posted with that `run_id`, including a failed attempt's row.
+- [x] A dispatch whose harness tags the trace config puts `langfuse_tags` of `[run_id]` on the config when the Langfuse key is set, and omits the tag when `run_id` is empty. The session id is still `<claim>-<thread>`.
+- [x] Vitest renders the queue with N starting at 3, and after a mocked current dispatch shows the claim id, its status, `Approved` 1, the waiting payout, the model cost and the wall-clock time.
+- [x] Vitest shows `The agent isn't running.` when the start post returns 503, and does not clear the queue.
+- [x] Playwright: starting a dispatch at 3 reaches the stand-in at `/dispatches` with body `{"n": 3}`. The queue page then shows a dispatch the test finishes through the API, including the summary.
+- [x] `npm run check` passes with `.env` moved out of the way.
 
 ## Phase 4: Evaluations
 

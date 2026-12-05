@@ -71,6 +71,18 @@ def usage_total(engine: Engine, run_id: str) -> float:
     return float(total or 0)
 
 
+def time_total(engine: Engine, run_id: str) -> float:
+    """Return the working seconds recorded for a run. An empty run id is no run."""
+    clause = (
+        claim_time.c.run_id.is_(None) if run_id == "" else claim_time.c.run_id == run_id
+    )
+    with engine.connect() as conn:
+        total = conn.execute(
+            select(func.sum(claim_time.c.seconds)).where(clause)
+        ).scalar()
+    return float(total or 0)
+
+
 def time_segments(engine: Engine, claim_id: str) -> list[float]:
     """Return the working segments for a claim, oldest first."""
     with engine.connect() as conn:

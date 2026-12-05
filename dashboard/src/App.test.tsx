@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { queueClaim } from "./testFixtures";
+import type { DispatchRun } from "./types";
 
 afterEach(() => {
   cleanup();
@@ -27,11 +28,22 @@ function jsonResponse(data: unknown, status = 200): Promise<Response> {
   );
 }
 
+function urlOf(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+function queueFetch(claims: unknown) {
+  return vi.fn((input: RequestInfo | URL) => {
+    if (urlOf(input).includes("/dispatches"))
+      return jsonResponse("missing", 404);
+    return jsonResponse(claims);
+  });
+}
+
 it("shows the queue with a waiting claim", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => jsonResponse([queueClaim])),
-  );
+  vi.stubGlobal("fetch", queueFetch([queueClaim]));
   renderApp("/");
   expect(await screen.findByText("CLM-1001")).toBeDefined();
   expect(screen.getByText("Maya Patel")).toBeDefined();
@@ -40,11 +52,77 @@ it("shows the queue with a waiting claim", async () => {
   expect(screen.getByText("Not decided")).toBeDefined();
 });
 
-it("starts in dark mode and toggles to light", () => {
+const finished: DispatchRun = {
+  run_id: "run-1",
+  n: 3,
+  status: "finished",
+  model_cost: 0.12,
+  working_seconds: 8,
+  wall_clock_seconds: 12,
+  claims: [
+    {
+      claim_id: "CLM-1001",
+      status: "decided",
+      outcome: "approve",
+      payout: 420,
+    },
+    {
+      claim_id: "CLM-1002",
+      status: "waiting_for_sign_off",
+      outcome: "approve",
+      payout: 1150,
+    },
+  ],
+  approved: 1,
+  declined: 0,
+  referred: 0,
+  waiting_for_sign_off: [{ claim_id: "CLM-1002", payout: 1150 }],
+  left_for_handler: [],
+  still_in_progress: [],
+};
+
+it("starts a dispatch at 3 and shows the finished summary", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(() => jsonResponse([])),
+    vi.fn((input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (url.includes("/dispatches/current")) return jsonResponse(finished);
+      if (url.includes("/dispatches"))
+        return jsonResponse({ status: "accepted" });
+      return jsonResponse([queueClaim]);
+    }),
   );
+  renderApp("/");
+  const field = await screen.findByLabelText("Claims at once");
+  expect(field).toHaveProperty("value", "3");
+  expect(screen.getAllByText("CLM-1001").length).toBeGreaterThan(0);
+  expect(screen.getByText(/Approved 1/)).toBeDefined();
+  expect(screen.getByText(/\$1,150\.00/)).toBeDefined();
+  expect(screen.getByText(/\$0\.12/)).toBeDefined();
+  expect(screen.getByText(/12 seconds/)).toBeDefined();
+});
+
+it("shows that the agent isn't running and keeps the queue", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (init?.method === "POST") {
+        return jsonResponse({ detail: "The agent isn't running." }, 503);
+      }
+      if (url.includes("/dispatches")) return jsonResponse("missing", 404);
+      return jsonResponse([queueClaim]);
+    }),
+  );
+  renderApp("/");
+  expect(await screen.findByText("CLM-1001")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Start dispatch" }));
+  expect(await screen.findByText("The agent isn't running.")).toBeDefined();
+  expect(screen.getByText("CLM-1001")).toBeDefined();
+});
+
+it("starts in dark mode and toggles to light", () => {
+  vi.stubGlobal("fetch", queueFetch([]));
   renderApp("/");
   expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
   fireEvent.click(screen.getByRole("button", { name: "Light mode" }));

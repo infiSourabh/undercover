@@ -76,11 +76,15 @@ test("a sign-off on the dashboard reaches the agent's service", async ({
     .poll(
       async () => {
         const response = await request.get("http://127.0.0.1:8003/calls");
-        return (await response.json()) as string[];
+        return (await response.json()) as { path: string }[];
       },
       { timeout: 5000 },
     )
-    .toContain("/claims/CLM-1002/resume");
+    .toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: "/claims/CLM-1002/resume" }),
+      ]),
+    );
 
   await request.post("/api/claims/CLM-1002/payment", {
     data: { amount: 1150 },
@@ -113,6 +117,47 @@ test("instructions are read-only", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Working a claim" }),
   ).toBeVisible();
+});
+
+test("starting a dispatch asks the agent and then shows the summary", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  await expect(page.getByLabel("Claims at once")).toHaveValue("3");
+  await page.getByRole("button", { name: "Start dispatch" }).click();
+  await expect
+    .poll(async () => {
+      const response = await request.get("http://127.0.0.1:8003/calls");
+      return (await response.json()) as { path: string; body: unknown }[];
+    })
+    .toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: "/dispatches", body: { n: 3 } }),
+      ]),
+    );
+
+  const created = await request.post("/api/runs", {
+    data: {
+      kind: "dispatch",
+      n: 3,
+      set_name: "",
+      scope: "",
+      model: "openai/gpt-6-luna",
+      reasoning: "low",
+    },
+  });
+  const run = (await created.json()) as { run_id: string };
+  await request.post(`/api/runs/${run.run_id}/claims`, {
+    data: { claim_ids: ["CLM-1001"] },
+  });
+  await request.post("/api/claims/CLM-1001/decision", { data: APPROVE_1001 });
+  await request.post("/api/claims/CLM-1001/payment", { data: { amount: 420 } });
+  await request.post(`/api/runs/${run.run_id}/finish`, {
+    data: { status: "finished" },
+  });
+  await expect(page.getByText(/Approved 1/)).toBeVisible();
+  await expect(page.getByText(/Model cost/)).toBeVisible();
 });
 
 test("dark mode is the default", async ({ page }) => {

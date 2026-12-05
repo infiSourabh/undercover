@@ -283,7 +283,7 @@ def run(
         "needs_sign_off": False,
         "run_id": run_id,
     }
-    _invoke(compiled, start, tracing(claim_id, thread_id), claim_id, run_id)
+    _invoke(compiled, start, tracing(claim_id, thread_id, run_id), claim_id, run_id)
     return thread_id
 
 
@@ -294,6 +294,7 @@ def resume(claim: dict[str, Any], llm: BaseChatModel | None = None) -> bool:
     config = tracing(claim_id, claim["thread_id"])
     state = graph.get_state(config)
     run_id = str(state.values.get("run_id", ""))
+    config = tracing(claim_id, claim["thread_id"], run_id)
     if state.interrupts and claim["sign_off"] is not None:
         answer = {
             "handler_id": claim["sign_off"]["handler_id"],
