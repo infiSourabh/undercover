@@ -21,8 +21,10 @@ export function SignInPage() {
 
   return (
     <section className="panel">
-      <h2>Sign in</h2>
-      <p>Use the email and password UnderCover gave you.</p>
+      <header className="page-header">
+        <h2>Sign in</h2>
+        <p>Use the email and password UnderCover gave you.</p>
+      </header>
       <form
         className="dispatch"
         onSubmit={(event) => {

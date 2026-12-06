@@ -66,7 +66,10 @@ export function ScoreboardPage() {
 
   return (
     <section className="panel">
-      <h2>Scoreboard</h2>
+      <header className="page-header">
+        <h2>Scoreboard</h2>
+        <p>See how the agent did, including the average grade.</p>
+      </header>
       <form
         className="dispatch"
         onSubmit={(event) => {

@@ -213,7 +213,7 @@ export function ImprovementPage() {
             <th>Before</th>
             <th>After</th>
             <th>Verdict</th>
-            <th>Cost</th>
+            <th className="num">Cost</th>
           </tr>
         </thead>
         <tbody>
@@ -225,7 +225,7 @@ export function ImprovementPage() {
               <td>
                 {round.verdict} {round.why}
               </td>
-              <td>{usd(round.cost)}</td>
+              <td className="num">{usd(round.cost)}</td>
             </tr>
           ))}
         </tbody>

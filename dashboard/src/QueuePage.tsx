@@ -55,7 +55,10 @@ export function QueuePage() {
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>Queue</h2>
+        <header className="page-header">
+          <h2>Queue</h2>
+          <p>Work the claims that are waiting.</p>
+        </header>
         <ul className="stats">
           {STATUSES.map((status) => (
             <li key={status} className={`pill ${status}`}>

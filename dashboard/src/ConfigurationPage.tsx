@@ -15,7 +15,10 @@ export function ConfigurationPage() {
 
   return (
     <section className="panel">
-      <h2>Configuration</h2>
+      <header className="page-header">
+        <h2>Configuration</h2>
+        <p>The instructions, model and reasoning the claim agent is using.</p>
+      </header>
       <p>Current version {body.current}</p>
       {body.versions.map((version) => (
         <article key={version.version}>

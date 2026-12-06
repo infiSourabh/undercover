@@ -17,23 +17,27 @@ We want an AI agent, the UnderCover Agent, to work the queue the way a handler d
 
 Our goal is to handle claims straight through, as accurately as our handlers do.
 
-When the agent approves a payout over $1,000, it stops and waits for a handler, keeping everything it has worked out. As soon as a handler signs off on the dashboard, the agent picks the claim up where it stopped and pays it, recording who signed off and when. Between the sign-off and the payment the claim shows as in progress. If the agent isn't running at that moment, it picks the claim up the next time it runs. If the agent is stopped partway through a claim, it carries on from where it got to the next time it runs, and that doesn't count as a new attempt. A claim that fails with an error goes back in the queue and starts afresh. A queue run that was stopped is finished by the next run.
+When the agent approves a payout over the approval limit, a setting that starts at $1,000, it stops and waits for a handler, keeping everything it has worked out. As soon as a handler signs off on the dashboard, the agent picks the claim up where it stopped and pays it, recording who signed off and when. Between the sign-off and the payment the claim shows as in progress. If the agent isn't running at that moment, it picks the claim up the next time it runs. If the agent is stopped partway through a claim, it carries on from where it got to the next time it runs, and that doesn't count as a new attempt. A claim that fails with an error goes back in the queue and starts afresh. A dispatch works every claim left in progress and every waiting claim, oldest submitted first, with up to N claim agents at once. Code chooses the claims. A dispatch that was stopped is finished by the next one.
 
 ## What the team needs to see
 
 - The queue, with where each claim stands: waiting, in progress, waiting for sign-off, decided, or left for a handler.
-- The to-do list for the current run, so the team can see what the agent means to do and how far it has got.
+- The dispatch panel, with each claim in the run and, when it finishes, how many were approved, declined and referred, each payout waiting for a sign-off, each claim left for a handler or still in progress, the model cost and the time.
+- The scoreboard, with each evaluation's measures, including the grade, and, on opening one, the handler's decision beside the agent's.
+- The configuration, the versions the claim agent has used, and the diff from the version before.
+- The improvement page, where a handler starts a round, approves a change, and sees whether it was kept.
+- Settings, including the approval limit, and who is signed in.
 - Each claim in full, with the agent's decision and its reasons.
 - What the agent is doing on a claim while it works, step by step, including the sections it read.
-- The agent's instructions for running the queue and for working a claim, read only.
+- The claim agent's instructions, read only.
 
 ## Rules
 
-- A payout over $1,000 needs a handler's sign-off. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay.
+- A payout over the approval limit needs a handler's sign-off. The limit is a setting and starts at $1,000. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay.
 - Decisions follow the policy wording and the claims manual. The wording is the contract and it wins if the two disagree. The manual covers what the wording leaves open, including a third claim within 12 months, losses to wild animals, and meals without receipts.
 - One run works the waiting queue, up to a cap. The rest stay waiting. The agent chooses the order.
 - A claim that fails before it is decided goes back in the queue to be tried again. A claim that fails twice is left for a handler. No claim is decided or paid twice.
-- Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The agent must never see them.
+- Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them, and nothing in the agent reads the held-out set's decisions. The improver may read the handlers' decisions and reasons on the queue set. The dashboard shows both sets' decisions.
 - Amounts are in US dollars.
 
 ## Our records
@@ -42,6 +46,6 @@ Everything is in `data/`, described in `data/README.md`: the claims queue, the p
 
 ## Not for now
 
-- No sign-in. Everyone who uses the screens sees everything.
+- Handlers sign in. Dana Whitfield can sign off a payout over the limit, start or stop a round, approve or reject a proposal, and change a setting. Marcus Oyelaran and Priya Raman cannot.
 - No real payments.
 - No messages to customers.

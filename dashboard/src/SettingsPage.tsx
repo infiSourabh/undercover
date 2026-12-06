@@ -67,7 +67,10 @@ export function SettingsPage() {
 
   return (
     <section className="panel">
-      <h2>Settings</h2>
+      <header className="page-header">
+        <h2>Settings</h2>
+        <p>The limits the agent and the improver work under.</p>
+      </header>
       {FIELDS.map((field) => (
         <label key={field.key} htmlFor={field.key}>
           {field.label}

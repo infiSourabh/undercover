@@ -1,6 +1,6 @@
 # Process
 
-`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend, the agent's service and the dashboard, passing `.env` to the backend and the agent. `npm run seed` resets the database named in `.env`, on Supabase when `DATABASE_URL` is set.
+`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend, the agent's service and the dashboard, passing `.env` to the backend and the agent. `npm run seed` resets the database named in `.env`, on Supabase when `DATABASE_URL` is set. A live run is a dispatch started from the dashboard, not `uv run -m agent 5`. `uv run -m agent CLM-1001` still works one claim. A live round is started from the Improvement page, two rounds after one seed, and it is not part of `npm run check`. Students with `MODEL_NAME` set do not run a round.
 
 `npm run check` runs every check:
 

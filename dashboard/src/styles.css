@@ -487,3 +487,46 @@ label {
   white-space: pre-wrap;
   line-height: 1.5;
 }
+
+.page-header h2 {
+  margin-bottom: 0.25rem;
+}
+
+.page-header p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.nav a.active {
+  color: var(--sea-text);
+  font-weight: 600;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  vertical-align: top;
+}
+
+th.num,
+td.num {
+  text-align: right;
+  font-family: "JetBrains Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-diff="added"] {
+  color: var(--sea-text);
+  margin: 0.15rem 0;
+}
+
+[data-diff="removed"] {
+  color: var(--raspberry);
+  margin: 0.15rem 0;
+}

@@ -138,7 +138,7 @@ it("shows a round moving through its stages", async () => {
     await vi.advanceTimersByTimeAsync(1000);
   });
   expect(screen.getByText(/Kept accuracy improved/)).toBeDefined();
-  expect(screen.getByText("$0.20")).toBeDefined();
+  expect(screen.getByText("$0.20").className).toContain("num");
   expect(document.querySelector("[data-version='1']")).not.toBeNull();
   expect(document.querySelector("[data-version='2']")).not.toBeNull();
 });
@@ -157,6 +157,10 @@ it("tells marcus why he cannot start a round", async () => {
   ).toBeDefined();
   expect(screen.queryByRole("button", { name: "Start round" })).toBeNull();
   expect(screen.getByText("No rounds yet. Start a round.")).toBeDefined();
+  expect(screen.getByRole("link", { name: "Improvement" }).className).toContain(
+    "active",
+  );
+  expect(screen.getByRole("heading", { name: "Improvement" })).toBeDefined();
 });
 
 it("asks dana to confirm before approving", async () => {

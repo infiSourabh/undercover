@@ -300,13 +300,13 @@ The queue, the claim, the scoreboard, the configuration, the improvement and the
 
 `data/README.md`: `improvement.json`, `models.json`, the handlers' flags, and that seeding copies the reason and the reference for the judge. The agent still must not be shown `data/evals/`.
 
-- [ ] Vitest covers the shared header, a right-aligned money cell, and an empty improvement list whose text says to start a round.
-- [ ] Playwright signs in, changes a setting through the confirm dialog, and switches the theme to light and to dark.
-- [ ] With `.env` moved out of the way, `npm run check` passes: ruff, pyright, pytest at 80% coverage, ESLint, Prettier, tsc, vitest at 80% coverage, and Playwright.
-- [ ] `.env` is restored. The lab's three users can sign in, sign-up is off, and `HANDLER_PASSWORD` matches. This plan does not create those users or change the OpenRouter credit limit.
-- [ ] After one `npm run seed`, with `npm run dev` running and `MODEL_NAME` unset, sign in as Dana Whitfield and run two rounds from the Improvement page. Reject the first proposal with a reason, approve the next one, and approve the rest. Each round's stage shows on the page as it happens. Afterwards the rounds show the scores before and after, the verdict and the cost. The Configuration page shows the versions and their diffs.
-- [ ] Through Langfuse's API, each round's improver traces are in one session named with that round. Report how far version 1's two held-out runs differed on accuracy, grade, cost per claim and time per claim, beside the seeded noise and tolerance.
-- [ ] Start a dispatch at N=25 on the current version. Signed in as Marcus Oyelaran, a payout waiting for sign-off cannot be signed off and the settings cannot be changed. Signed in as Dana Whitfield, that payout is signed off and paid.
+- [x] Vitest covers the shared header, a right-aligned money cell, and an empty improvement list whose text says to start a round.
+- [x] Playwright signs in, changes a setting through the confirm dialog, and switches the theme to light and to dark.
+- [x] With `.env` moved out of the way, `npm run check` passes: ruff, pyright, pytest at 80% coverage, ESLint, Prettier, tsc, vitest at 80% coverage, and Playwright.
+- [ ] The lab's three users can sign in, sign-up is off, and `HANDLER_PASSWORD` matches. This plan does not create those users or change the OpenRouter credit limit. Not checked: `MODEL_NAME` is set, so the live checks were not run.
+- [ ] After one `npm run seed`, with `npm run dev` running and `MODEL_NAME` unset, sign in as Dana Whitfield and run two rounds from the Improvement page. Reject the first proposal with a reason, approve the next one, and approve the rest. Each round's stage shows on the page as it happens. Afterwards the rounds show the scores before and after, the verdict and the cost. The Configuration page shows the versions and their diffs. Not run: `MODEL_NAME` is set.
+- [ ] Through Langfuse's API, each round's improver traces are in one session named with that round. Report how far version 1's two held-out runs differed on accuracy, grade, cost per claim and time per claim, beside the seeded noise and tolerance. Not run: `MODEL_NAME` is set.
+- [ ] Start a dispatch at N=25 on the current version. Signed in as Marcus Oyelaran, a payout waiting for sign-off cannot be signed off and the settings cannot be changed. Signed in as Dana Whitfield, that payout is signed off and paid. Not run: `MODEL_NAME` is set.
 - [ ] Screenshots of the queue, a claim, the scoreboard, an evaluation, the configuration, the improvement page, the settings and the sign-in page, in light and in dark. A fresh subagent reviews them once, as a senior product designer would, against `docs/BRAND.md` and point 8 of `docs/IMPROVE.md`. Fix what it finds and re-check the pages it marked.
-- [ ] Report what the live checks spent. On GPT-6 Luna they should come to under $1.
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md`, `docs/STATUS.md` and `data/README.md` match the product. The four earlier plans are unchanged.
+- [ ] Report what the live checks spent. On GPT-6 Luna they should come to under $1. Not run: `MODEL_NAME` is set, so nothing was spent.
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md`, `docs/CODE_STANDARDS.md`, `docs/STATUS.md` and `data/README.md` match the product. The four earlier plans are unchanged.
