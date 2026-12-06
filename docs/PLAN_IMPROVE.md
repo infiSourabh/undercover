@@ -261,18 +261,18 @@ Finishing an evaluation grades it. The scoreboard shows the grade. The reasons a
 
 The round, the four tools and the Improvement page. The live model is not called. A stub model plays the improver, and a stub dispatcher plays the evaluations.
 
-- [ ] The keep-or-roll-back cases in the table above pass, with the measures worked out by hand.
-- [ ] A version's held-out scores average the two whole-set round runs and leave out a Scoreboard evaluation and a tiny one on the same version.
-- [ ] `read_round_results` for a current version includes the queue claims it got wrong and the five right ones with the lowest grades, with the handler's reason beside the agent's rationale and the judge's two checks. The response has no held-out claim id, reason or reference.
-- [ ] A stubbed `propose_change` saves nothing until `approve_proposal`. A rejection's reason is in the messages the stub model sees on its next call. A proposal whose model is not allowed returns the refusal from the tool, and `GET /api/rounds/{id}` shows no proposal waiting.
-- [ ] Approving while a dispatch is running returns 409, the detail names the dispatch, and the round still has no decision recorded.
-- [ ] With $0.20 left and a seen cost per claim of $0.01 on a 25-claim set, `run_evaluation` creates no run and the version is not current. A round whose first claim spends the limit leaves the second claim unstarted, the evaluation `stopped`, and the version rolled back.
-- [ ] Stopping a round before the verdict leaves version 1 current, and a later `record_round` returns 409. Stopping after a kept verdict leaves the new version current. A round stores the floors from its start, and a settings change after the start does not change its verdict.
-- [ ] A dispatch and an evaluation record their version. An evaluation inside the round uses the version under test and does not take the lock a second time.
-- [ ] The claim agent's tools module still has no path to the scores or the handlers' decisions.
-- [ ] Vitest shows a round moving through the opening evaluations, a change waiting, and finished, with the scores before and after, the verdict and the cost. The diff marks an added line and a removed line. The chart draws a point for version 1 and the tried version. Marcus sees why he cannot start a round.
-- [ ] Playwright, signed in as Dana, approves a proposal the test has recorded through the API. The auth stand-in is the only sign-in, and the agent stand-in receives the approval.
-- [ ] `docs/STATUS.md` says how to start a round and that a free model does not run one. `uv run pytest -q` and `npm run check:ts` pass.
+- [x] The keep-or-roll-back cases in the table above pass, with the measures worked out by hand.
+- [x] A version's held-out scores average the two whole-set round runs and leave out a Scoreboard evaluation and a tiny one on the same version.
+- [x] `read_round_results` for a current version includes the queue claims it got wrong and the five right ones with the lowest grades, with the handler's reason beside the agent's rationale and the judge's two checks. The response has no held-out claim id, reason or reference.
+- [x] A stubbed `propose_change` saves nothing until `approve_proposal`. A rejection's reason is in the messages the stub model sees on its next call. A proposal whose model is not allowed returns the refusal from the tool, and `GET /api/rounds/{id}` shows no proposal waiting.
+- [x] Approving while a dispatch is running returns 409, the detail names the dispatch, and the round still has no decision recorded.
+- [x] With $0.20 left and a seen cost per claim of $0.01 on a 25-claim set, `run_evaluation` creates no run and the version is not current. A round whose first claim spends the limit leaves the second claim unstarted, the evaluation `stopped`, and the version rolled back.
+- [x] Stopping a round before the verdict leaves version 1 current, and a later `record_round` returns 409. Stopping after a kept verdict leaves the new version current. A round stores the floors from its start, and a settings change after the start does not change its verdict.
+- [x] A dispatch and an evaluation record their version. An evaluation inside the round uses the version under test and does not take the lock a second time.
+- [x] The claim agent's tools module still has no path to the scores or the handlers' decisions.
+- [x] Vitest shows a round moving through the opening evaluations, a change waiting, and finished, with the scores before and after, the verdict and the cost. The diff marks an added line and a removed line. The chart draws a point for version 1 and the tried version. Marcus sees why he cannot start a round.
+- [x] Playwright, signed in as Dana, approves a proposal the test has recorded through the API. The auth stand-in is the only sign-in, and the agent stand-in receives the approval.
+- [x] `docs/STATUS.md` says how to start a round and that a free model does not run one. `uv run pytest -q` and `npm run check:ts` pass.
 
 ### Phase 5: The dashboard and the live runs
 

@@ -304,3 +304,35 @@ test("dark mode is the default", async ({ page }) => {
   await page.getByRole("button", { name: "Light mode" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
+
+test("dana approves a proposal the api recorded", async ({ page, request }) => {
+  const created = await request.post("/api/rounds/record", {
+    data: { thread_id: "e2e-round" },
+  });
+  expect(created.ok()).toBeTruthy();
+  const round = (await created.json()) as { round_id: string };
+  const recorded = await request.post(`/api/rounds/${round.round_id}/record`, {
+    data: {
+      stage: "A change is waiting for approval",
+      done: 0,
+      of: 0,
+      tool: "propose_change",
+      instructions: "New instructions",
+      model: "openai/gpt-6-luna",
+      reasoning_effort: "low",
+      recipe: "",
+      reason: "It should approve less.",
+    },
+  });
+  expect(recorded.ok()).toBeTruthy();
+  await page.goto("/improvement");
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await expect
+    .poll(async () => {
+      const response = await request.get("http://127.0.0.1:8003/calls");
+      const calls = (await response.json()) as { path: string }[];
+      return calls.map((call) => call.path);
+    })
+    .toContain(`/rounds/${round.round_id}/approve`);
+});

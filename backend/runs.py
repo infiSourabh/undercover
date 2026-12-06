@@ -31,11 +31,20 @@ from backend.usage import time_total, usage_total
 QUEUE_STATUSES = ("in_progress", "waiting")
 
 
-def create_run(engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
+def create_run(
+    engine: Engine,
+    body: dict[str, Any],
+    *,
+    configuration_version: int | None = None,
+) -> dict[str, Any]:
     """Store a dispatch or an evaluation. An evaluation copies its own claims."""
     run_id = str(uuid.uuid4())
     with engine.begin() as conn:
-        version = conn.execute(select(settings.c.configuration_version)).scalar_one()
+        version = configuration_version
+        if version is None:
+            version = conn.execute(
+                select(settings.c.configuration_version)
+            ).scalar_one()
         conn.execute(
             insert(runs).values(
                 run_id=run_id,
@@ -106,6 +115,9 @@ def finish_run(engine: Engine, run_id: str, status: str, origin: str) -> dict[st
         kind, set_name = run.kind, run.set_name
     if status == "finished" and kind == "evaluation":
         _grade_evaluation(engine, run_id, set_name, origin)
+        from backend.rounds import capture  # noqa: PLC0415
+
+        capture(engine, run_id)
     return _saved_run(engine, run_id)
 
 

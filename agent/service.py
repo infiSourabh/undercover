@@ -1,10 +1,12 @@
-"""The agent's service: one claim, a dispatch, or an evaluation."""
+"""The agent's service: one claim, a dispatch, an evaluation, or a round."""
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import os
 import threading
+import uuid
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from typing import Any, Literal
@@ -14,11 +16,12 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from agent import dispatcher, graph, tools
+from agent.improver import drive, opening
 
 logger = logging.getLogger(__name__)
 _locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
 _gate = threading.Lock()
-_turn = {"running": False}
+_turn = {"running": False, "what": ""}
 
 
 class DispatchBody(BaseModel):
@@ -49,17 +52,24 @@ def _stop_running() -> None:
         logger.warning("Could not mark running runs stopped: %s", exc)
 
 
-def _claim_turn() -> bool:
+def _claim_turn(what: str) -> bool:
     with _gate:
         if _turn["running"]:
             return False
         _turn["running"] = True
+        _turn["what"] = what
         return True
 
 
 def _release_turn() -> None:
     with _gate:
         _turn["running"] = False
+        _turn["what"] = ""
+
+
+def _busy_detail() -> str:
+    with _gate:
+        return f"A {_turn['what']} is already going."
 
 
 def _model_name() -> str:
@@ -111,9 +121,9 @@ def _finish(run_id: str, status: str) -> None:
         logger.warning("Could not finish %s: %s", run_id, exc)
 
 
-def _start_run(body: dict[str, Any]) -> dict[str, str]:
-    if not _claim_turn():
-        raise HTTPException(status_code=409, detail="A run is already going.")
+def _start_run(body: dict[str, Any], what: str) -> dict[str, str]:
+    if not _claim_turn(what):
+        raise HTTPException(status_code=409, detail=_busy_detail())
     threading.Thread(target=_run, kwargs=body, daemon=True).start()
     return {"status": "accepted"}
 
@@ -149,7 +159,9 @@ def resume_claim(claim_id: str) -> dict[str, str]:
 @app.post("/dispatches", operation_id="start_dispatch", status_code=202)
 def start_dispatch(body: DispatchBody) -> dict[str, str]:
     """Accept a dispatch, then create it and work it in the background."""
-    return _start_run({"kind": "dispatch", "n": body.n, "set_name": "", "scope": ""})
+    return _start_run(
+        {"kind": "dispatch", "n": body.n, "set_name": "", "scope": ""}, "dispatch"
+    )
 
 
 @app.post("/evaluations", operation_id="start_evaluation", status_code=202)
@@ -161,5 +173,97 @@ def start_evaluation(body: EvaluationBody) -> dict[str, str]:
             "n": body.n,
             "set_name": body.set_name,
             "scope": body.scope,
-        }
+        },
+        "evaluation",
     )
+
+
+class HandlerBody(BaseModel):
+    handler_id: str
+
+
+class RejectBody(BaseModel):
+    handler_id: str
+    reason: str
+
+
+@app.post("/rounds", operation_id="start_round", status_code=202)
+def start_round(body: HandlerBody) -> dict[str, str]:
+    """Accept a round, then open it and run it in the background."""
+    if not _claim_turn("round"):
+        raise HTTPException(status_code=409, detail=_busy_detail())
+    threading.Thread(target=_round, args=(body.handler_id,), daemon=True).start()
+    return {"status": "accepted"}
+
+
+@app.post(
+    "/rounds/{round_id}/approve", operation_id="approve_proposal", status_code=202
+)
+def approve_proposal(round_id: str, body: HandlerBody) -> dict[str, str]:
+    """Accept an approval. A dispatch or evaluation already running is refused."""
+    if not _claim_turn("round"):
+        raise HTTPException(status_code=409, detail=_busy_detail())
+    threading.Thread(
+        target=_resume, args=(round_id, body.handler_id, "approve", ""), daemon=True
+    ).start()
+    return {"status": "accepted"}
+
+
+@app.post("/rounds/{round_id}/reject", operation_id="reject_proposal", status_code=202)
+def reject_proposal(round_id: str, body: RejectBody) -> dict[str, str]:
+    """Accept a rejection and its reason."""
+    if not _claim_turn("round"):
+        raise HTTPException(status_code=409, detail=_busy_detail())
+    threading.Thread(
+        target=_resume,
+        args=(round_id, body.handler_id, "reject", body.reason),
+        daemon=True,
+    ).start()
+    return {"status": "accepted"}
+
+
+@app.post("/rounds/{round_id}/stop", operation_id="stop_round", status_code=202)
+def stop_round_work(round_id: str) -> dict[str, str]:
+    """Let go of a round once the work in hand ends."""
+    del round_id
+    return {"status": "accepted"}
+
+
+def run_round_evaluation(run_id: str, n: int) -> None:
+    """Work one of the round's evaluations. The round already holds the lock."""
+    context = contextvars.Context()
+    context.run(dispatcher.dispatch, run_id, n, _busy())
+
+
+def _round(handler_id: str) -> None:
+    round_id = ""
+    try:
+        thread_id = str(uuid.uuid4())
+        with tools.backend() as client:
+            created = client.post("/api/rounds/record", json={"thread_id": thread_id})
+            created.raise_for_status()
+            round_id = str(created.json()["round_id"])
+        opening(round_id)
+        drive(round_id, handler_id, None)
+    except Exception:
+        logger.exception("Round %s failed", round_id)
+    finally:
+        _release_turn()
+
+
+def _resume(round_id: str, handler_id: str, decision: str, reason: str) -> None:
+    try:
+        with tools.backend() as client:
+            client.post(
+                f"/api/rounds/{round_id}/decision",
+                json={
+                    "handler_id": handler_id,
+                    "decision": decision,
+                    "reason": reason,
+                },
+            ).raise_for_status()
+        drive(round_id, handler_id, {"type": decision, "message": reason})
+    except Exception:
+        logger.exception("Round %s could not resume", round_id)
+    finally:
+        _release_turn()

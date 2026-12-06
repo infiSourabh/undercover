@@ -125,4 +125,8 @@ def test_service_resumes_and_runs(monkeypatch):
         "resume_claim",
         "start_dispatch",
         "start_evaluation",
+        "start_round",
+        "approve_proposal",
+        "reject_proposal",
+        "stop_round",
     }

@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 
 from backend.actions import (
     StoreError,
@@ -19,9 +19,28 @@ from backend.actions import (
 from backend.actions import decide as store_decide
 from backend.agent_service import ask_agent, notify_agent, request_run
 from backend.auth import jwks_client, require_handler, require_senior, supabase_url
-from backend.db import database_url, is_seeded, make_engine, seed
+from backend.db import database_url, is_seeded, make_engine, recipes, seed
+from backend.db import settings as settings_table
 from backend.judge import origin as openrouter_origin
 from backend.payout import Benefit, Line, work_out_payout
+from backend.rounds import (
+    add_cost,
+    afford,
+    create_round,
+    get_round,
+    link_run,
+    list_rounds,
+    read_results,
+    record_decision,
+    record_round,
+    record_verdict,
+    save_configuration,
+    save_recipe,
+    stop_round,
+)
+from backend.rounds import (
+    start_claim as allow_claim,
+)
 from backend.runs import (
     add_run_claims,
     create_run,
@@ -143,6 +162,78 @@ class PayoutBody(BaseModel):
     benefit: Benefit
     lines: list[Line]
     paid_by_others: float
+
+
+class StartClaimBody(BaseModel):
+    claim_id: str
+
+
+class RoundCreateBody(BaseModel):
+    thread_id: str
+
+
+class RoundRecordBody(BaseModel):
+    stage: str
+    done: int
+    of: int
+    tool: str
+    instructions: str
+    model: str
+    reasoning_effort: str
+    recipe: str
+    reason: str
+
+
+class RoundDecisionBody(BaseModel):
+    handler_id: str
+    decision: str
+    reason: str
+
+
+class ConfigurationBody(BaseModel):
+    instructions: str
+    model: str
+    reasoning_effort: str
+    reason: str
+    handler_id: str
+
+
+class RecipeBody(BaseModel):
+    recipe: str
+    reason: str
+    handler_id: str
+
+
+class RoundUsageBody(BaseModel):
+    cost: float
+
+
+class VerdictBody(BaseModel):
+    version: int
+    kept: bool
+    why: str
+    accuracy: float
+    grade: float
+    cost_per_claim: float
+    seconds_per_claim: float
+    before_accuracy: float
+    before_grade: float
+    before_cost_per_claim: float
+    before_seconds_per_claim: float
+    grade_missing: bool
+
+
+class RoundRunBody(BaseModel):
+    version: int
+    set_name: Literal["queue", "held_out"]
+    scope: Literal["all", "tiny"]
+    model: str
+    reasoning: Literal["none", "low", "medium", "minimal", "default"]
+    n: int = Field(ge=1, le=25)
+
+
+class RejectBody(BaseModel):
+    reason: str
 
 
 def _db(request: Request) -> Engine:
@@ -414,6 +505,167 @@ def put_settings(body: SettingsBody, request: Request) -> dict[str, Any]:
 def get_handlers(request: Request) -> list[dict[str, Any]]:
     """Return the claims handlers."""
     return list_handlers(_db(request))
+
+
+@router.post("/api/rounds", operation_id="start_round", status_code=202)
+def post_round(request: Request) -> dict[str, str]:
+    """Ask the agent's service to start a round. This writes no round."""
+    handler = require_senior(request)
+    ask_agent("/rounds", {"handler_id": handler["handler_id"]})
+    return {"status": "accepted"}
+
+
+@router.post("/api/rounds/record", operation_id="create_round")
+def post_round_record(body: RoundCreateBody, request: Request) -> dict[str, Any]:
+    """Open a round for a new thread."""
+    return create_round(_db(request), body.thread_id)
+
+
+@router.get("/api/rounds", operation_id="list_rounds")
+def get_rounds(request: Request) -> dict[str, Any]:
+    """Return the rounds, newest first, and the chart."""
+    return list_rounds(_db(request))
+
+
+@router.get("/api/rounds/{round_id}", operation_id="get_round")
+def get_one_round(round_id: str, request: Request) -> dict[str, Any]:
+    """Return one round, its stage and any proposal waiting."""
+    return _call(get_round, _db(request), round_id)
+
+
+@router.get("/api/rounds/{round_id}/results", operation_id="read_round_results")
+def get_round_results(round_id: str, request: Request) -> dict[str, Any]:
+    """Return the improver's report. Held-out claims stay out of it."""
+    return _call(read_results, _db(request), round_id)
+
+
+@router.post("/api/rounds/{round_id}/record", operation_id="record_round")
+def post_record(
+    round_id: str, body: RoundRecordBody, request: Request
+) -> dict[str, Any]:
+    """Store the stage a round has reached."""
+    return _call(record_round, _db(request), round_id, body.model_dump())
+
+
+@router.post("/api/rounds/{round_id}/stop", operation_id="stop_round")
+def post_stop_round(round_id: str, request: Request) -> dict[str, Any]:
+    """Mark the round stopped, then tell the service."""
+    require_senior(request)
+    saved = _call(stop_round, _db(request), round_id)
+    try:
+        ask_agent(f"/rounds/{round_id}/stop", {})
+    except HTTPException:
+        return saved
+    return saved
+
+
+@router.post("/api/rounds/{round_id}/approve", operation_id="approve_proposal")
+def post_approve(round_id: str, request: Request) -> dict[str, str]:
+    """Pass an approval to the agent's service. This writes no decision."""
+    handler = require_senior(request)
+    ask_agent(f"/rounds/{round_id}/approve", {"handler_id": handler["handler_id"]})
+    return {"status": "accepted"}
+
+
+@router.post("/api/rounds/{round_id}/reject", operation_id="reject_proposal")
+def post_reject(round_id: str, body: RejectBody, request: Request) -> dict[str, str]:
+    """Pass a rejection and the handler's reason to the agent's service."""
+    handler = require_senior(request)
+    ask_agent(
+        f"/rounds/{round_id}/reject",
+        {"handler_id": handler["handler_id"], "reason": body.reason},
+    )
+    return {"status": "accepted"}
+
+
+@router.post("/api/rounds/{round_id}/decision", operation_id="record_decision")
+def post_decision(
+    round_id: str, body: RoundDecisionBody, request: Request
+) -> dict[str, Any]:
+    """Store the handler's approval or rejection once the service accepts it."""
+    return _call(record_decision, _db(request), round_id, body.model_dump())
+
+
+@router.post("/api/configurations", operation_id="save_configuration")
+def post_configuration(body: ConfigurationBody, request: Request) -> dict[str, Any]:
+    """Save a configuration version without making it current."""
+    return save_configuration(_db(request), body.model_dump())
+
+
+@router.post("/api/recipes", operation_id="save_recipe")
+def post_recipe(body: RecipeBody, request: Request) -> dict[str, Any]:
+    """Save a recipe version and make it the current recipe."""
+    return save_recipe(_db(request), body.model_dump())
+
+
+@router.get("/api/recipes/current", operation_id="get_recipe")
+def get_current_recipe(request: Request) -> dict[str, str]:
+    """Return the recipe the improver is following."""
+    engine = _db(request)
+    with engine.connect() as conn:
+        version = conn.execute(select(settings_table.c.recipe_version)).scalar_one()
+        text = conn.execute(
+            select(recipes.c.body).where(recipes.c.version == version)
+        ).scalar_one()
+    return {"recipe": text}
+
+
+@router.post("/api/rounds/{round_id}/usage", operation_id="record_round_usage")
+def post_round_usage(
+    round_id: str, body: RoundUsageBody, request: Request
+) -> dict[str, Any]:
+    """Add the improver's cost to the round."""
+    return _call(add_cost, _db(request), round_id, body.cost)
+
+
+@router.post("/api/rounds/{round_id}/verdict", operation_id="record_verdict")
+def post_verdict(round_id: str, body: VerdictBody, request: Request) -> dict[str, Any]:
+    """Keep or roll back a version from the round's own settings."""
+    return _call(record_verdict, _db(request), round_id, body.model_dump())
+
+
+@router.post(
+    "/api/rounds/{round_id}/evaluations", operation_id="start_round_evaluation"
+)
+def post_round_evaluation(
+    round_id: str, body: RoundRunBody, request: Request
+) -> dict[str, Any]:
+    """Start one of a round's evaluations on the version under test."""
+    engine = _db(request)
+    refusal = afford(engine, round_id, body.model, body.set_name, body.scope)
+    if refusal:
+        raise HTTPException(status_code=409, detail=refusal)
+    saved = create_run(
+        engine,
+        {
+            "kind": "evaluation",
+            "n": body.n,
+            "set_name": body.set_name,
+            "scope": body.scope,
+            "model": body.model,
+            "reasoning": body.reasoning,
+        },
+        configuration_version=body.version,
+    )
+    link_run(
+        engine,
+        round_id,
+        {
+            "run_id": saved["run_id"],
+            "set_name": body.set_name,
+            "scope": body.scope,
+            "version": body.version,
+        },
+    )
+    return saved
+
+
+@router.post("/api/runs/{run_id}/start-claim", operation_id="start_round_claim")
+def post_start_claim(
+    run_id: str, body: StartClaimBody, request: Request
+) -> dict[str, str]:
+    """Let the next claim start, or stop the evaluation at the spending limit."""
+    return _call(allow_claim, _db(request), run_id, body.claim_id)
 
 
 def create_app(url: str | None = None) -> FastAPI:

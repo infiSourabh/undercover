@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import Engine, select
 
 from backend.db import configurations, settings
+from backend.rounds import version_scores
 
 
 def list_configurations(engine: Engine) -> dict[str, Any]:
@@ -17,10 +18,11 @@ def list_configurations(engine: Engine) -> dict[str, Any]:
         rows = conn.execute(
             select(configurations).order_by(configurations.c.version)
         ).all()
+    scores = version_scores(engine)
     versions: list[dict[str, Any]] = []
     previous = ""
     for row in rows:
-        versions.append(_version(row, _diff(previous, row.instructions)))
+        versions.append(_version(row, _diff(previous, row.instructions), scores))
         previous = row.instructions
     return {"current": int(current), "versions": versions}
 
@@ -40,7 +42,8 @@ def get_configuration(engine: Engine, version: int) -> dict[str, str] | None:
     }
 
 
-def _version(row: Any, diff: str) -> dict[str, Any]:
+def _version(row: Any, diff: str, scores: dict[int, dict[str, Any]]) -> dict[str, Any]:
+    held = scores.get(row.version, {})
     return {
         "version": row.version,
         "instructions": row.instructions,
@@ -51,10 +54,10 @@ def _version(row: Any, diff: str) -> dict[str, Any]:
         "approved_by": row.approved_by,
         "created_at": row.created_at,
         "diff": diff,
-        "accuracy": None,
-        "grade": None,
-        "cost_per_claim": None,
-        "seconds_per_claim": None,
+        "accuracy": held.get("accuracy"),
+        "grade": held.get("grade"),
+        "cost_per_claim": held.get("cost_per_claim"),
+        "seconds_per_claim": held.get("seconds_per_claim"),
     }
 
 

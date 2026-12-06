@@ -62,6 +62,8 @@ def build(harness, policy: RetryPolicy | None = None):
     def worker(payload: dict[str, str]) -> dict[str, Any]:
         """Work one claim, and try a released claim once more."""
         claim_id = payload["claim_id"]
+        if not _may_start(payload["run_id"], claim_id):
+            return {"results": [{"claim_id": claim_id, "status": "waiting"}]}
         harness(claim_id, payload["run_id"])
         if _status(claim_id) == "waiting":
             harness(claim_id, payload["run_id"])
@@ -100,6 +102,16 @@ def dispatch(
 def _invoke(compiled, state: DispatchState, n: int) -> dict[str, Any]:
     """Run the dispatcher with at most n workers at once."""
     return compiled.invoke(state, {"max_concurrency": n})
+
+
+def _may_start(run_id: str, claim_id: str) -> bool:
+    """A round that has spent its limit starts no further claim."""
+    with tools.backend() as client:
+        response = client.post(
+            f"/api/runs/{run_id}/start-claim",
+            json={"claim_id": claim_id},
+        )
+    return response.is_success
 
 
 def _status(claim_id: str) -> str:

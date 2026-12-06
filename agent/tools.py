@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextvars import ContextVar
 from typing import Any, Literal
 from urllib.parse import quote
 
@@ -17,6 +18,7 @@ from pydantic import BaseModel, Field, SecretStr
 BACKEND_URL = "http://localhost:8000"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "openai/gpt-6-luna"
+run_tag: ContextVar[str] = ContextVar("run_tag", default="")
 
 
 def backend() -> httpx.Client:
@@ -162,8 +164,12 @@ def tracing(claim_id: str, thread_id: str, run_id: str = "") -> RunnableConfig:
     config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
     if os.getenv("LANGFUSE_PUBLIC_KEY"):
         metadata: dict[str, Any] = {"langfuse_session_id": f"{claim_id}-{thread_id}"}
-        if run_id:
-            metadata["langfuse_tags"] = [run_id]
+        tags = [run_id] if run_id else []
+        extra = run_tag.get()
+        if extra:
+            tags.append(extra)
+        if tags:
+            metadata["langfuse_tags"] = tags
         config["callbacks"] = [CallbackHandler()]
         config["metadata"] = metadata
     return config

@@ -85,7 +85,7 @@ def test_a_second_dispatch_waits_for_the_first(monkeypatch, backend, engine):
     assert started.wait(5)
     second = backend.post("/api/dispatches", json={"n": 3})
     assert second.status_code == 409
-    assert second.json()["detail"] == "A run is already going."
+    assert second.json()["detail"] == "A dispatch is already going."
     with engine.connect() as conn:
         assert conn.execute(select(func.count()).select_from(runs)).scalar() == 1
     running = backend.get("/api/dispatches/current").json()
@@ -106,6 +106,50 @@ def test_a_second_dispatch_waits_for_the_first(monkeypatch, backend, engine):
             break
         time.sleep(0.02)
     assert service._turn["running"] is False
+
+
+def test_an_approval_names_the_dispatch(monkeypatch, backend):
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake(run_id, n, busy=None, harness=None, policy=None):
+        del run_id, n, busy, harness, policy
+        started.set()
+        assert release.wait(5)
+
+    monkeypatch.setattr(dispatcher, "dispatch", fake)
+    agent = TestClient(service.app)
+
+    def forward(url, json=None, timeout=None):
+        del timeout
+        return agent.post(_path(url), json=json)
+
+    monkeypatch.setattr(agent_service.httpx, "post", forward)
+    round_id = backend.post("/api/rounds/record", json={"thread_id": "held"}).json()[
+        "round_id"
+    ]
+    assert backend.post("/api/dispatches", json={"n": 3}).status_code == 202
+    assert started.wait(5)
+    refused = backend.post(f"/api/rounds/{round_id}/approve")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "A dispatch is already going."
+    assert backend.get(f"/api/rounds/{round_id}").json()["decision"] == ""
+    release.set()
+
+
+def test_a_round_evaluation_does_not_take_the_lock(monkeypatch):
+    def refuse(what: str) -> bool:
+        del what
+        raise AssertionError("the round's evaluation took the lock")
+
+    monkeypatch.setattr(service, "_claim_turn", refuse)
+    monkeypatch.setattr(dispatcher, "dispatch", lambda *args, **kwargs: None)
+    service._turn["running"] = True
+    service._turn["what"] = "round"
+    service.run_round_evaluation("run-1", 25)
+    assert service._turn["what"] == "round"
+    service._turn["running"] = False
+    service._turn["what"] = ""
 
 
 def test_a_finished_dispatch_counts_what_happened(monkeypatch, backend):

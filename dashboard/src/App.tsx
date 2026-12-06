@@ -3,6 +3,7 @@ import { chooseAppearance } from "./appearance";
 import { signOut } from "./auth";
 import { ClaimPage } from "./ClaimPage";
 import { ConfigurationPage } from "./ConfigurationPage";
+import { ImprovementPage } from "./ImprovementPage";
 import { QueuePage } from "./QueuePage";
 import { ScoreboardPage } from "./ScoreboardPage";
 import { SettingsPage } from "./SettingsPage";
@@ -26,6 +27,7 @@ function Header() {
         <NavLink to="/">Queue</NavLink>
         <NavLink to="/scoreboard">Scoreboard</NavLink>
         <NavLink to="/configuration">Configuration</NavLink>
+        <NavLink to="/improvement">Improvement</NavLink>
         <NavLink to="/settings">Settings</NavLink>
         {session ? <span>{session.name}</span> : null}
         {session ? (
@@ -110,6 +112,14 @@ export function App() {
         <Route
           path="/instructions"
           element={<Navigate to="/configuration" replace />}
+        />
+        <Route
+          path="/improvement"
+          element={
+            <SignedIn>
+              <ImprovementPage />
+            </SignedIn>
+          }
         />
         <Route
           path="/settings"
