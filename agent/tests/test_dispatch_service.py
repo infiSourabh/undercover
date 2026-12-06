@@ -205,6 +205,7 @@ def test_an_evaluation_is_stored_and_not_a_dispatch(monkeypatch, backend, engine
     assert saved["scope"] == "tiny"
     assert saved["model"] == "openai/gpt-6-luna"
     assert saved["reasoning"] == "low"
+    assert saved["configuration_version"] == 1
     assert backend.get("/api/dispatches/current").status_code == 404
     copy_ids = [row["claim_id"] for row in found]
     assert copy_ids == saved["claim_ids"]
@@ -215,3 +216,23 @@ def test_an_evaluation_is_stored_and_not_a_dispatch(monkeypatch, backend, engine
     source = Path(service.__file__).read_text(encoding="utf-8")
     assert "handler_decisions" not in source
     assert "evals" not in source
+
+
+def test_a_named_model_is_stored_as_default(monkeypatch, backend, engine):
+    monkeypatch.setenv("MODEL_NAME", "openrouter/free")
+
+    def fake(run_id, n, busy=None, harness=None, policy=None):
+        del run_id, n, busy, harness, policy
+
+    monkeypatch.setattr(dispatcher, "dispatch", fake)
+    agent = TestClient(service.app)
+
+    def forward(url, json=None, timeout=None):
+        del timeout
+        return agent.post(_path(url), json=json)
+
+    monkeypatch.setattr(agent_service.httpx, "post", forward)
+    assert backend.post("/api/dispatches", json={"n": 3}).status_code == 202
+    saved = _wait(backend, "finished")
+    assert saved["model"] == "openrouter/free"
+    assert saved["reasoning"] == "default"

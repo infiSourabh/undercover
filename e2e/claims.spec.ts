@@ -115,19 +115,54 @@ test("a claim shows the section the agent read", async ({ page, request }) => {
   ).toBeVisible();
 });
 
-test("instructions are read-only", async ({ page }) => {
-  await page.goto("/instructions");
-  await expect(
-    page.getByRole("heading", { name: "Running the queue" }),
-  ).toHaveCount(0);
+test("the configuration page shows version 1 and no text field", async ({
+  page,
+}) => {
+  await page.goto("/configuration");
+  await expect(page.getByRole("heading", { name: "Version 1" })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Working a claim" }),
   ).toBeVisible();
   await expect(page.getByRole("textbox")).toHaveCount(0);
   await page.reload();
+  await expect(page.getByRole("heading", { name: "Version 1" })).toBeVisible();
+});
+
+test("dana can change the limit and marcus cannot", async ({
+  page,
+  browser,
+}) => {
+  await page.goto("/settings");
+  await expect(page.getByText("$1,000.00")).toBeVisible();
+  await page.getByLabel("Approval limit").fill("2000");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/settings") &&
+      response.request().method() === "PUT",
+  );
+  await page.getByRole("button", { name: "Confirm" }).click();
+  expect((await saved).status()).toBe(200);
+  await expect(page.getByText("Settings saved.")).toBeVisible();
+  await expect(page.getByLabel("Approval limit")).toHaveValue("2000");
+
+  const context = await browser.newContext();
+  const marcus = await context.newPage();
+  await signIn(marcus, "marcus.oyelaran@undercover.example");
+  await marcus.goto("/settings");
   await expect(
-    page.getByRole("heading", { name: "Working a claim" }),
+    marcus.getByText("You can't sign off a payout over the limit."),
   ).toBeVisible();
+  await expect(
+    marcus.getByRole("button", { name: "Save settings" }),
+  ).toHaveCount(0);
+  await context.close();
+
+  await page.getByLabel("Approval limit").fill("1000");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByText("Settings saved.")).toBeVisible();
+  await expect(page.getByLabel("Approval limit")).toHaveValue("1000");
 });
 
 test("starting a dispatch asks the agent and then shows the summary", async ({

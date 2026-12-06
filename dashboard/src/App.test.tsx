@@ -9,6 +9,7 @@ import type { DispatchRun } from "./types";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  localStorage.clear();
   document.documentElement.removeAttribute("data-theme");
   setTestSession(DANA);
 });

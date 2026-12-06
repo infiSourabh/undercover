@@ -10,10 +10,10 @@ from sqlalchemy import Connection, Engine, Row, insert, select, update
 from backend.db import (
     activity,
     claims,
-    company,
     decisions,
     handlers,
     payments,
+    settings,
     sign_offs,
 )
 from backend.store import get_claim
@@ -60,7 +60,13 @@ def _set_status(conn: Connection, claim_id: str, status: str) -> None:
 
 
 def _limit(conn: Connection) -> float:
-    return float(conn.execute(select(company.c.payout_approval_limit)).scalar_one())
+    return float(conn.execute(select(settings.c.approval_limit)).scalar_one())
+
+
+def _bound(decision: Row | None) -> float:
+    if decision is None:
+        return 0
+    return float(decision.approval_limit)
 
 
 def _saved_claim(engine: Engine, claim_id: str) -> dict[str, Any]:
@@ -147,6 +153,7 @@ def decide(engine: Engine, claim_id: str, body: dict[str, Any]) -> dict[str, Any
                 payout=payout,
                 explanation=body["explanation"],
                 policy_section=body["policy_section"],
+                approval_limit=_limit(conn),
             )
         )
         _set_status(
@@ -166,9 +173,8 @@ def pay(engine: Engine, claim_id: str, amount: float) -> dict[str, Any]:
                 return _saved_claim(engine, claim_id)
             raise StoreError(409, "This claim is already paid.")
         sign_off = _one(conn, sign_offs, claim_id)
-        error = _pay_error(
-            _one(conn, decisions, claim_id), amount, sign_off, _limit(conn)
-        )
+        decision = _one(conn, decisions, claim_id)
+        error = _pay_error(decision, amount, sign_off, _bound(decision))
         if error:
             blocked = error[0].lower() + error[1:]
             _append(conn, claim_id, f"Payment of {usd(amount)} blocked: {blocked}")
@@ -200,11 +206,12 @@ def sign_off(engine: Engine, claim_id: str, handler_id: str) -> dict[str, Any]:
         ).first()
         if handler is None:
             raise StoreError(404, f"Handler {handler_id} not found.")
+        decision = _one(conn, decisions, claim_id)
         error = _sign_off_error(
-            _one(conn, decisions, claim_id),
+            decision,
             _one(conn, sign_offs, claim_id),
             handler,
-            _limit(conn),
+            _bound(decision),
         )
         if error:
             raise StoreError(409, error)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -146,6 +147,7 @@ decisions = Table(
     Column("payout", Float, nullable=False),
     Column("explanation", Text, nullable=False),
     Column("policy_section", Text, nullable=False),
+    Column("approval_limit", Float, nullable=False),
 )
 sign_offs = Table(
     "sign_offs",
@@ -181,6 +183,7 @@ runs = Table(
     Column("scope", Text, nullable=False),
     Column("model", Text, nullable=False),
     Column("reasoning", Text, nullable=False),
+    Column("configuration_version", Integer, nullable=False),
     Column("status", Text, nullable=False),
     Column("started_at", Text, nullable=False),
     Column("finished_at", Text),
@@ -241,6 +244,56 @@ handler_decisions = Table(
     Column("outcome", Text, nullable=False),
     Column("payout", Float, nullable=False),
     Column("tiny", Boolean, nullable=False),
+)
+configurations = Table(
+    "configurations",
+    metadata,
+    Column("version", Integer, primary_key=True),
+    Column("instructions", Text, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("reasoning_effort", Text, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("proposed_by", Text, nullable=False),
+    Column("approved_by", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+)
+recipes = Table(
+    "recipes",
+    metadata,
+    Column("version", Integer, primary_key=True),
+    Column("body", Text, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("proposed_by", Text, nullable=False),
+    Column("approved_by", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+)
+settings = Table(
+    "settings",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("approval_limit", Float, nullable=False),
+    Column("accuracy_floor", Float, nullable=False),
+    Column("grade_floor", Float, nullable=False),
+    Column("noise_accuracy", Float, nullable=False),
+    Column("noise_grade", Float, nullable=False),
+    Column("noise_cost", Float, nullable=False),
+    Column("noise_time", Float, nullable=False),
+    Column("tolerance_accuracy", Float, nullable=False),
+    Column("tolerance_grade", Float, nullable=False),
+    Column("tolerance_cost", Float, nullable=False),
+    Column("tolerance_time", Float, nullable=False),
+    Column("spending_limit", Float, nullable=False),
+    Column("agents_at_once", Integer, nullable=False),
+    Column("configuration_version", Integer, nullable=False),
+    Column("recipe_version", Integer, nullable=False),
+)
+settings_changes = Table(
+    "settings_changes",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("handler_id", String, nullable=False),
+    Column("changed_at", Text, nullable=False),
+    Column("approval_limit", Float, nullable=False),
 )
 
 
@@ -329,6 +382,9 @@ def _seed_rows() -> dict[Table, list[dict[str, Any]]]:
                 "body": (DATA_DIR / "claims_manual.md").read_text(encoding="utf-8"),
             },
         ],
+        configurations: [_configuration_row()],
+        recipes: [_recipe_row()],
+        settings: [_settings_row()],
     }
 
 
@@ -375,6 +431,61 @@ def _claim_row(claim: dict[str, Any]) -> dict[str, Any]:
         "attempts": 0,
         "in_queue": True,
         "source_claim_id": None,
+    }
+
+
+def _stamp() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _configuration_row() -> dict[str, Any]:
+    folder = Path(__file__).resolve().parent
+    return {
+        "version": 1,
+        "instructions": (folder / "instructions_claim.md").read_text(encoding="utf-8"),
+        "model": "openai/gpt-6-luna",
+        "reasoning_effort": "low",
+        "reason": "",
+        "proposed_by": "",
+        "approved_by": "",
+        "created_at": _stamp(),
+    }
+
+
+def _recipe_row() -> dict[str, Any]:
+    folder = Path(__file__).resolve().parent
+    return {
+        "version": 1,
+        "body": (folder / "recipe.md").read_text(encoding="utf-8"),
+        "reason": "",
+        "proposed_by": "",
+        "approved_by": "",
+        "created_at": _stamp(),
+    }
+
+
+def _settings_row() -> dict[str, Any]:
+    company_file = _load_json("company.json")
+    goals = _load_json("improvement.json")
+    noise = goals["noise"]
+    tolerance = goals["tolerance"]
+    return {
+        "id": 1,
+        "approval_limit": company_file["payout_approval_limit"],
+        "accuracy_floor": goals["accuracy_floor"],
+        "grade_floor": goals["grade_floor"],
+        "noise_accuracy": noise["accuracy"],
+        "noise_grade": noise["grade"],
+        "noise_cost": noise["cost_per_claim"],
+        "noise_time": noise["seconds_per_claim"],
+        "tolerance_accuracy": tolerance["accuracy"],
+        "tolerance_grade": tolerance["grade"],
+        "tolerance_cost": tolerance["cost_per_claim"],
+        "tolerance_time": tolerance["seconds_per_claim"],
+        "spending_limit": goals["spending_limit"],
+        "agents_at_once": goals["agents_at_once"],
+        "configuration_version": 1,
+        "recipe_version": 1,
     }
 
 

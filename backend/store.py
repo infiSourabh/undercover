@@ -20,6 +20,7 @@ from backend.db import (
     payments,
     plans,
     policies,
+    settings,
     sign_offs,
 )
 
@@ -158,9 +159,9 @@ def _sections(body: str) -> list[tuple[str, str]]:
 
 
 def approval_limit(engine: Engine) -> float:
-    """Return the payout approval limit from the company settings."""
+    """Return the approval limit in force for the next decision."""
     with engine.connect() as conn:
-        return float(conn.execute(select(company.c.payout_approval_limit)).scalar_one())
+        return float(conn.execute(select(settings.c.approval_limit)).scalar_one())
 
 
 def get_policy(engine: Engine, policy_id: str) -> dict[str, Any] | None:

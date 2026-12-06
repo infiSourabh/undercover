@@ -263,7 +263,8 @@ def build_graph(llm: BaseChatModel, prompt: str, saver: BaseCheckpointSaver):
 def claim_graph(llm: BaseChatModel | None = None) -> CompiledStateGraph:
     """Build the claim graph with the claim instructions and the checkpointer."""
     with tools.backend() as client:
-        prompt = client.get("/api/instructions").json()["claim"]
+        current = client.get("/api/settings").json()["configuration_version"]
+        prompt = client.get(f"/api/configurations/{current}").json()["instructions"]
     return build_graph(llm or tools.model(), prompt, checkpointer())
 
 

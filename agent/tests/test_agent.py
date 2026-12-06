@@ -27,6 +27,12 @@ def test_cli_works_one_claim(monkeypatch, capsys):
     assert "Usage: uv run -m agent CLM-1001" in capsys.readouterr().out
 
 
+def test_the_agent_cant_read_the_scoreboard():
+    text = Path(tools.__file__).read_text(encoding="utf-8")
+    for word in ("evaluations", "scores", "handler_decisions", "rounds"):
+        assert word not in text
+
+
 def test_model_name(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)

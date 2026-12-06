@@ -32,6 +32,7 @@ from backend.runs import (
     release_claim,
     stop_running,
 )
+from backend.settings import read_settings, save_settings
 from backend.store import (
     approval_limit,
     get_policy,
@@ -44,6 +45,7 @@ from backend.store import (
 from backend.store import get_claim as load_claim
 from backend.store import read_section as load_section
 from backend.usage import record_time, record_usage
+from backend.versions import get_configuration, list_configurations
 
 router = APIRouter()
 
@@ -78,7 +80,7 @@ class CreateRunBody(BaseModel):
     set_name: Literal["", "queue", "held_out"]
     scope: Literal["", "all", "tiny"]
     model: str
-    reasoning: Literal["low", "none"]
+    reasoning: Literal["none", "low", "medium", "minimal", "default"]
 
 
 class RunClaimsBody(BaseModel):
@@ -93,6 +95,22 @@ class EvaluationBody(BaseModel):
     n: int = Field(ge=1, le=25)
     set_name: Literal["queue", "held_out"]
     scope: Literal["all", "tiny"]
+
+
+class SettingsBody(BaseModel):
+    approval_limit: float
+    accuracy_floor: float
+    grade_floor: float
+    noise_accuracy: float
+    noise_grade: float
+    noise_cost: float
+    noise_time: float
+    tolerance_accuracy: float
+    tolerance_grade: float
+    tolerance_cost: float
+    tolerance_time: float
+    spending_limit: float
+    agents_at_once: int = Field(ge=1, le=25)
 
 
 class StopBody(BaseModel):
@@ -353,6 +371,36 @@ def policy_wording(request: Request) -> dict[str, str]:
 def get_instructions() -> dict[str, str]:
     """Return the claim agent's instructions."""
     return instructions()
+
+
+@router.get("/api/configurations", operation_id="list_configurations")
+def get_configurations(request: Request) -> dict[str, Any]:
+    """Return every configuration version and which one is current."""
+    return list_configurations(_db(request))
+
+
+@router.get("/api/configurations/{version}", operation_id="get_configuration")
+def get_one_configuration(version: int, request: Request) -> dict[str, str]:
+    """Return one version's instructions, model and reasoning effort."""
+    found = get_configuration(_db(request), version)
+    if found is None:
+        raise HTTPException(
+            status_code=404, detail=f"Configuration {version} not found."
+        )
+    return found
+
+
+@router.get("/api/settings", operation_id="get_settings")
+def get_settings(request: Request) -> dict[str, Any]:
+    """Return the settings and the models allowed."""
+    return read_settings(_db(request))
+
+
+@router.put("/api/settings", operation_id="update_settings")
+def put_settings(body: SettingsBody, request: Request) -> dict[str, Any]:
+    """Change the settings. Only a senior handler can."""
+    handler = require_senior(request)
+    return save_settings(_db(request), handler["handler_id"], body.model_dump())
 
 
 @router.get("/api/handlers", operation_id="list_handlers")

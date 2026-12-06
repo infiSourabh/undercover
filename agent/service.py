@@ -67,7 +67,7 @@ def _model_name() -> str:
 
 
 def _reasoning() -> str:
-    return "none" if os.getenv("MODEL_NAME") else "low"
+    return "default" if os.getenv("MODEL_NAME") else "low"
 
 
 def _busy() -> list[str]:

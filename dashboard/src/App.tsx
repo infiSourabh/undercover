@@ -1,21 +1,20 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router";
+import { useNavigate, NavLink, Navigate, Route, Routes } from "react-router";
+import { chooseAppearance } from "./appearance";
 import { signOut } from "./auth";
 import { ClaimPage } from "./ClaimPage";
-import { InstructionsPage } from "./InstructionsPage";
+import { ConfigurationPage } from "./ConfigurationPage";
 import { QueuePage } from "./QueuePage";
 import { ScoreboardPage } from "./ScoreboardPage";
+import { SettingsPage } from "./SettingsPage";
 import { SignInPage } from "./SignInPage";
+import { useAppearance } from "./useAppearance";
 import { useSession } from "./useSession";
+import type { ReactNode } from "react";
 
 function Header() {
   const session = useSession();
   const navigate = useNavigate();
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
+  const choice = useAppearance();
 
   return (
     <header className="header">
@@ -26,7 +25,8 @@ function Header() {
       <nav className="nav">
         <NavLink to="/">Queue</NavLink>
         <NavLink to="/scoreboard">Scoreboard</NavLink>
-        <NavLink to="/instructions">Instructions</NavLink>
+        <NavLink to="/configuration">Configuration</NavLink>
+        <NavLink to="/settings">Settings</NavLink>
         {session ? <span>{session.name}</span> : null}
         {session ? (
           <button
@@ -43,10 +43,10 @@ function Header() {
           type="button"
           className="secondary"
           onClick={() => {
-            setTheme(theme === "dark" ? "light" : "dark");
+            chooseAppearance(choice === "light" ? "dark" : "light");
           }}
         >
-          {theme === "dark" ? "Light mode" : "Dark mode"}
+          {choice === "light" ? "Dark mode" : "Light mode"}
         </button>
       </nav>
     </header>
@@ -100,10 +100,22 @@ export function App() {
           }
         />
         <Route
-          path="/instructions"
+          path="/configuration"
           element={
             <SignedIn>
-              <InstructionsPage />
+              <ConfigurationPage />
+            </SignedIn>
+          }
+        />
+        <Route
+          path="/instructions"
+          element={<Navigate to="/configuration" replace />}
+        />
+        <Route
+          path="/settings"
+          element={
+            <SignedIn>
+              <SettingsPage />
             </SignedIn>
           }
         />

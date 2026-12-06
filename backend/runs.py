@@ -18,6 +18,7 @@ from backend.db import (
     held_claims,
     run_claims,
     runs,
+    settings,
 )
 from backend.score import summarize
 from backend.store import get_claim
@@ -30,6 +31,7 @@ def create_run(engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
     """Store a dispatch or an evaluation. An evaluation copies its own claims."""
     run_id = str(uuid.uuid4())
     with engine.begin() as conn:
+        version = conn.execute(select(settings.c.configuration_version)).scalar_one()
         conn.execute(
             insert(runs).values(
                 run_id=run_id,
@@ -39,6 +41,7 @@ def create_run(engine: Engine, body: dict[str, Any]) -> dict[str, Any]:
                 scope=body["scope"],
                 model=body["model"],
                 reasoning=body["reasoning"],
+                configuration_version=int(version),
                 status="running",
                 started_at=now(),
             )
@@ -407,6 +410,7 @@ def _run(conn: Connection, run_id: str) -> dict[str, Any]:
         "scope": run.scope,
         "model": run.model,
         "reasoning": run.reasoning,
+        "configuration_version": run.configuration_version,
         "status": run.status,
         "started_at": run.started_at,
         "finished_at": run.finished_at,

@@ -154,6 +154,7 @@ def insert_run(run_id: str):
         scope="tiny",
         model="openai/gpt-6-luna",
         reasoning="low",
+        configuration_version=1,
         status="finished",
         started_at="2026-12-05T12:00:00+00:00",
         finished_at="2026-12-05T12:00:12+00:00",

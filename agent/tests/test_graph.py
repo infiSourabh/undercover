@@ -27,6 +27,21 @@ def _approve(payout: float):
     ]
 
 
+def test_a_claim_run_reads_configuration_1(backend, saver, monkeypatch):
+    seen: dict[str, str] = {}
+    original = graph.build_graph
+
+    def wrap(llm, prompt, memory):
+        seen["prompt"] = prompt
+        return original(llm, prompt, memory)
+
+    monkeypatch.setattr(graph, "build_graph", wrap)
+    graph.claim_graph(stub())
+    instructions = backend.get("/api/configurations/1").json()["instructions"]
+    assert seen["prompt"] == instructions
+    assert "/api/configurations/" in Path(graph.__file__).read_text(encoding="utf-8")
+
+
 def test_under_limit_decides_and_pays(backend, saver):
     line, todo = graph.work("CLM-1001", stub(*_approve(420)))
     claim = backend.get("/api/claims/CLM-1001").json()

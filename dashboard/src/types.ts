@@ -180,3 +180,50 @@ export interface Handler {
 export interface ActivityLine {
   message: string;
 }
+
+export interface AllowedModel {
+  model: string;
+  reasoning_efforts: string[];
+  input_per_million: number;
+  output_per_million: number;
+}
+
+export interface Settings {
+  approval_limit: number;
+  accuracy_floor: number;
+  grade_floor: number;
+  noise_accuracy: number;
+  noise_grade: number;
+  noise_cost: number;
+  noise_time: number;
+  tolerance_accuracy: number;
+  tolerance_grade: number;
+  tolerance_cost: number;
+  tolerance_time: number;
+  spending_limit: number;
+  agents_at_once: number;
+  configuration_version: number;
+  recipe_version: number;
+  models: AllowedModel[];
+}
+
+export interface ConfigurationVersion {
+  version: number;
+  instructions: string;
+  model: string;
+  reasoning_effort: string;
+  reason: string;
+  proposed_by: string;
+  approved_by: string;
+  created_at: string;
+  diff: string;
+  accuracy: number | null;
+  grade: number | null;
+  cost_per_claim: number | null;
+  seconds_per_claim: number | null;
+}
+
+export interface Configurations {
+  current: number;
+  versions: ConfigurationVersion[];
+}

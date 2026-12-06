@@ -232,16 +232,16 @@ Handlers sign in before any later page is built. The sign-off, the dispatch and 
 
 The configuration and the settings become the backend's records. The claim agent starts reading its version. The Settings page can change the limit, and the next decision uses it.
 
-- [ ] After a seed, `GET /api/configurations` returns version 1, instructions equal to `backend/instructions_claim.md`, model `openai/gpt-6-luna`, reasoning effort `low`, and an empty diff. `GET /api/configurations/1` returns those three fields and no score.
-- [ ] `GET /api/settings` returns the approval limit 1000, the floors 0.6 and 1.0, the lab's noise and tolerance, the spending limit 0.5, 25 agents at once, and the three models with their prices.
-- [ ] A dispatch and a Scoreboard evaluation each store version 1. `GET /api/evaluations/{run_id}` includes that version.
-- [ ] With `MODEL_NAME=openrouter/free`, the run stores that model and reasoning effort `default`. The settings' models allowed list is that one model at price 0.
-- [ ] `PUT /api/settings` with no token returns 401. With Marcus's token it returns 403 and the settings are unchanged. With Dana's token the approval limit becomes 2000, and the change records Dana and the time.
-- [ ] A claim approved for 1500 while the limit is 1000 waits for sign-off. After the limit becomes 2000, that claim still waits, and a new approval for 1500 on another claim does not.
-- [ ] `test_the_agent_cant_read_the_scoreboard` passes, and a stubbed claim run uses the instructions returned by `GET /api/configurations/1`.
-- [ ] Vitest renders the Configuration page with version 1 and the Settings page with the limit `$1,000.00` and the three models. Dana can save. Marcus sees why he can't, and the save button is absent. Choosing dark sets `data-theme="dark"` and survives a reload in the test's storage.
-- [ ] Playwright, signed in as Dana, opens `/configuration` and `/settings`, changes the limit, and a second browser context signed in as Marcus cannot change it.
-- [ ] `docs/STATUS.md` says where the configuration and the settings live. `uv run pytest -q` and `npm run check:ts` pass.
+- [x] After a seed, `GET /api/configurations` returns version 1, instructions equal to `backend/instructions_claim.md`, model `openai/gpt-6-luna`, reasoning effort `low`, and an empty diff. `GET /api/configurations/1` returns those three fields and no score.
+- [x] `GET /api/settings` returns the approval limit 1000, the floors 0.6 and 1.0, the lab's noise and tolerance, the spending limit 0.5, 25 agents at once, and the three models with their prices.
+- [x] A dispatch and a Scoreboard evaluation each store version 1. `GET /api/evaluations/{run_id}` includes that version.
+- [x] With `MODEL_NAME=openrouter/free`, the run stores that model and reasoning effort `default`. The settings' models allowed list is that one model at price 0.
+- [x] `PUT /api/settings` with no token returns 401. With Marcus's token it returns 403 and the settings are unchanged. With Dana's token the approval limit becomes 2000, and the change records Dana and the time.
+- [x] A claim approved for 1500 while the limit is 1000 waits for sign-off. After the limit becomes 2000, that claim still waits, and a new approval for 1500 on another claim does not.
+- [x] `test_the_agent_cant_read_the_scoreboard` passes, and a stubbed claim run uses the instructions returned by `GET /api/configurations/1`.
+- [x] Vitest renders the Configuration page with version 1 and the Settings page with the limit `$1,000.00` and the three models. Dana can save. Marcus sees why he can't, and the save button is absent. Choosing dark sets `data-theme="dark"` and survives a reload in the test's storage.
+- [x] Playwright, signed in as Dana, opens `/configuration` and `/settings`, changes the limit, and a second browser context signed in as Marcus cannot change it.
+- [x] `docs/STATUS.md` says where the configuration and the settings live. `uv run pytest -q` and `npm run check:ts` pass.
 
 ### Phase 3: The judge
 

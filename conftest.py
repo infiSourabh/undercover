@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from jwt.algorithms import RSAAlgorithm
 from sqlalchemy import update
 
-from backend.db import company
+from backend.db import settings
 from backend.main import create_app
 
 DANA = "dana.whitfield@undercover.example"
@@ -98,7 +98,7 @@ def anon(app) -> TestClient:
 def set_limit(engine):
     def set_(limit: float) -> None:
         with engine.begin() as conn:
-            conn.execute(update(company).values(payout_approval_limit=limit))
+            conn.execute(update(settings).values(approval_limit=limit))
 
     return set_
 

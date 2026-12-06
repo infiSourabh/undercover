@@ -6,7 +6,7 @@ The claims platform has durable state: the database is on Supabase, the claim ag
 
 `npm run dev` starts the backend (http://localhost:8000), the agent's service (http://127.0.0.1:8002) and the dashboard (http://localhost:5173), with `.env`. `npm run seed` resets the queue in the database named in `.env`, and forgets the agent's saved threads. `uv run -m agent CLM-1001` works that claim. `uv run -m agent` and `uv run -m agent 5` print a usage line and exit. From the queue page, Start dispatch asks the agent's service to work the waiting claims, at most N at once. From the scoreboard, Start evaluation does the same for a labelled set, the whole set or its five tiny claims. `npm run check` runs the full suite on SQLite, without `.env`.
 
-Handlers sign in on `/sign-in` with the email and password set up in Supabase. Dana Whitfield can sign off a payout over the limit. Marcus Oyelaran and Priya Raman cannot. The header shows who is signed in, and Sign out.
+Handlers sign in on `/sign-in` with the email and password set up in Supabase. Dana Whitfield can sign off a payout over the limit and change settings. Marcus Oyelaran and Priya Raman cannot. The header shows who is signed in, and Sign out. The claim agent's configuration is versioned in the database, seeded from `backend/instructions_claim.md`. Settings, including the approval limit, live in the database too. The Settings page is `/settings` and the Configuration page is `/configuration`.
 
 ## Built so far
 
