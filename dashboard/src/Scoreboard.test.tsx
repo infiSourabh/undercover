@@ -48,6 +48,8 @@ function evaluation(overrides: Partial<EvaluationRun> = {}): EvaluationRun {
     model_cost_per_claim: 0.3,
     seconds_per_claim: 8,
     wall_clock_seconds: 12,
+    grade: 2,
+    judge_cost: 0.01,
     claims: [],
     ...overrides,
   };
@@ -64,6 +66,9 @@ function claim(overrides: Partial<EvaluationClaim>): EvaluationClaim {
     handler_outcome: "approve",
     handler_payout: 100,
     miss: true,
+    letter: "A",
+    same_grounds: 0.8,
+    same_section: 0.2,
     ...overrides,
   };
 }
@@ -163,4 +168,26 @@ it("starts a held-out tiny evaluation at 5 and shows the agent is down", async (
   expect(await screen.findByText("The agent isn't running.")).toBeDefined();
   expect(bodies).toEqual([{ n: 5, set_name: "held_out", scope: "tiny" }]);
   expect(screen.getByText("No evaluations yet.")).toBeDefined();
+});
+
+it("shows the average grade and the two checks beside the handler", async () => {
+  const detail = evaluation({
+    grade: 2,
+    claims: [claim({ same_grounds: 0.8, same_section: 0.2 })],
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      if (urlOf(input).includes("/evaluations/run-new"))
+        return jsonResponse(detail);
+      return jsonResponse([evaluation({ grade: 2 })]);
+    }),
+  );
+  renderAt("/scoreboard");
+  expect(await screen.findByText(/Grade 2\.00/)).toBeDefined();
+  fireEvent.click(screen.getByRole("link", { name: "Open" }));
+  expect(
+    await screen.findByText(/A · Same grounds yes · Same section no/),
+  ).toBeDefined();
+  expect(screen.getByText("approve $100.00")).toBeDefined();
 });

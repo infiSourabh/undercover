@@ -142,6 +142,11 @@ function EvaluationDetail({ run }: Readonly<{ run: EvaluationRun }>) {
               {claim.handler_outcome} {usd(claim.handler_payout)}
             </span>
             <span>
+              {claim.letter ?? "not graded"} · Same grounds{" "}
+              {check(claim.same_grounds)} · Same section{" "}
+              {check(claim.same_section)}
+            </span>
+            <span>
               {claim.outcome ?? "refer"} {usd(claim.payout ?? 0)}
             </span>
             <span>{mark(claim)}</span>
@@ -157,12 +162,17 @@ function Measures({ run }: Readonly<{ run: EvaluationRun }>) {
     <p>
       Decision accuracy {percent(run.decision_accuracy)} · Accuracy{" "}
       {percent(run.accuracy)} · Cost of mistakes {usd(run.cost_of_mistakes)} ·
-      Straight-through {percent(run.straight_through)} · Model cost per claim{" "}
-      {usd(run.model_cost_per_claim)} · Time per claim{" "}
+      Straight-through {percent(run.straight_through)} · Grade{" "}
+      {run.grade === null ? "not graded" : run.grade.toFixed(2)} · Model cost
+      per claim {usd(run.model_cost_per_claim)} · Time per claim{" "}
       {seconds(run.seconds_per_claim)} · Whole run{" "}
       {seconds(run.wall_clock_seconds)}
     </p>
   );
+}
+
+function check(value: number | null): string {
+  return value !== null && value >= 0.5 ? "yes" : "no";
 }
 
 function mark(claim: EvaluationClaim): string {

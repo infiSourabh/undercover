@@ -20,6 +20,7 @@ from backend.actions import decide as store_decide
 from backend.agent_service import ask_agent, notify_agent, request_run
 from backend.auth import jwks_client, require_handler, require_senior, supabase_url
 from backend.db import database_url, is_seeded, make_engine, seed
+from backend.judge import origin as openrouter_origin
 from backend.payout import Benefit, Line, work_out_payout
 from backend.runs import (
     add_run_claims,
@@ -294,7 +295,13 @@ def post_stop(body: StopBody, request: Request) -> dict[str, str]:
 @router.post("/api/runs/{run_id}/finish", operation_id="finish_run")
 def post_finish(run_id: str, body: FinishBody, request: Request) -> dict[str, Any]:
     """Mark a run finished or stopped."""
-    return _call(finish_run, _db(request), run_id, body.status)
+    return _call(
+        finish_run,
+        _db(request),
+        run_id,
+        body.status,
+        request.app.state.openrouter_origin,
+    )
 
 
 @router.post("/api/runs/{run_id}/claims", operation_id="add_run_claims")
@@ -417,6 +424,7 @@ def create_app(url: str | None = None) -> FastAPI:
     application = FastAPI(title="UnderCover")
     application.state.engine = engine
     application.state.jwks = jwks_client(supabase_url())
+    application.state.openrouter_origin = openrouter_origin()
     application.include_router(router)
     return application
 

@@ -19,12 +19,18 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: "node e2e/judge_stand_in.ts",
+      url: "http://127.0.0.1:8005/health",
+      reuseExistingServer: false,
+    },
+    {
       command:
         "uv run -m backend.seed && uv run -m uvicorn backend.main:app --port 8001",
       url: "http://127.0.0.1:8001/api/health",
       env: {
         UNDERCOVER_AGENT: "http://127.0.0.1:8003",
         VITE_SUPABASE_URL: "http://127.0.0.1:8004",
+        OPENROUTER_ORIGIN: "http://127.0.0.1:8005",
       },
       reuseExistingServer: false,
     },

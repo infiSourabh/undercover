@@ -247,15 +247,15 @@ The configuration and the settings become the backend's records. The claim agent
 
 Finishing an evaluation grades it. The scoreboard shows the grade. The reasons are in the database for the judge and, later, the improver.
 
-- [ ] Seeding stores a non-empty `reason` and `reference` on every handler decision in both sets. `GET /api/claims/CLM-1001` does not contain them. The seed's file list is unchanged, and it still does not mention `security`.
-- [ ] A stubbed judge response with score 1.2 and probabilities highest at A is stored as letter A. Score 2.6 with the highest probability on F is letter F.
-- [ ] A claim with no decision is letter F and score 0, and the stub judge is not called. A claim the stub cannot grade is not graded. The average of one graded 2 and one ungraded claim is 2.
-- [ ] The evaluation's `model_cost_per_claim` stays the claim agent's cost. `judge_cost` is the sum of the judge responses and is not added into that figure.
-- [ ] With `MODEL_NAME` set, finishing an evaluation does not call the judge, and the grade is missing.
-- [ ] Grading 25 claims whose stub sleeps is still under 20 seconds, and one call uses a 10 second timeout with retries off.
-- [ ] Vitest shows the average grade on the scoreboard and, on one evaluation, the letter and the two checks as yes or no, beside the handler's decision.
-- [ ] Playwright's existing finish calls hit the judge stand-in and the scoreboard still shows the fixture's cost of mistakes.
-- [ ] `docs/STATUS.md` mentions the grade. `uv run pytest -q` and `npm run check:ts` pass.
+- [x] Seeding stores a non-empty `reason` and `reference` on every handler decision in both sets. `GET /api/claims/CLM-1001` does not contain them. The seed's file list is unchanged, and it still does not mention `security`.
+- [x] A stubbed judge response with score 1.2 and probabilities highest at A is stored as letter A. Score 2.6 with the highest probability on F is letter F.
+- [x] A claim with no decision is letter F and score 0, and the stub judge is not called. A claim the stub cannot grade is not graded. The average of one graded 2 and one ungraded claim is 2.
+- [x] The evaluation's `model_cost_per_claim` stays the claim agent's cost. `judge_cost` is the sum of the judge responses and is not added into that figure.
+- [x] With `MODEL_NAME` set, finishing an evaluation does not call the judge, and the grade is missing.
+- [x] Grading 25 claims whose stub sleeps is still under 20 seconds, and one call uses a 10 second timeout with retries off.
+- [x] Vitest shows the average grade on the scoreboard and, on one evaluation, the letter and the two checks as yes or no, beside the handler's decision.
+- [x] Playwright's existing finish calls hit the judge stand-in and the scoreboard still shows the fixture's cost of mistakes.
+- [x] `docs/STATUS.md` mentions the grade. `uv run pytest -q` and `npm run check:ts` pass.
 
 ### Phase 4: The improver and its page
 

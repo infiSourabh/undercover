@@ -30,7 +30,7 @@ async function signIn(page: Page, email = "dana.whitfield@undercover.example") {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("password");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("link", { name: "Queue" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 }
 
 test.beforeAll(() => {
@@ -275,6 +275,8 @@ test("an evaluation shows on the scoreboard and the queue is unchanged", async (
     data: { status: "finished" },
   });
   expect(finished.ok()).toBeTruthy();
+  const judged = await request.get("http://127.0.0.1:8005/calls");
+  expect(await judged.json()).toBeGreaterThan(0);
   await page.goto("/scoreboard");
   await expect(page.getByText("$1,630.50")).toBeVisible();
   await page.getByRole("link", { name: "Open" }).click();

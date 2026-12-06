@@ -40,6 +40,9 @@ export interface EvaluationClaim {
   handler_outcome: Outcome;
   handler_payout: number;
   miss: boolean;
+  letter: string | null;
+  same_grounds: number | null;
+  same_section: number | null;
 }
 
 export interface EvaluationRun {
@@ -57,6 +60,8 @@ export interface EvaluationRun {
   model_cost_per_claim: number;
   seconds_per_claim: number;
   wall_clock_seconds: number;
+  grade: number | null;
+  judge_cost: number;
   claims: EvaluationClaim[];
 }
 

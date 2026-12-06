@@ -106,3 +106,8 @@ def set_limit(engine):
 @pytest.fixture(autouse=True)
 def no_agent(monkeypatch):
     monkeypatch.setenv("UNDERCOVER_AGENT", "http://127.0.0.1:9")
+
+
+@pytest.fixture(autouse=True)
+def no_judge(monkeypatch):
+    monkeypatch.setattr("backend.runs.grade", lambda server, state: None)

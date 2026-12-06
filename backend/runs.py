@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
 
@@ -14,12 +16,14 @@ from backend.db import (
     claim_time,
     claims,
     decisions,
+    grades,
     handler_decisions,
     held_claims,
     run_claims,
     runs,
     settings,
 )
+from backend.judge import grade
 from backend.score import summarize
 from backend.store import get_claim
 from backend.usage import time_total, usage_total
@@ -88,18 +92,146 @@ def add_run_claims(engine: Engine, run_id: str, claim_ids: list[str]) -> dict[st
     return _saved_run(engine, run_id)
 
 
-def finish_run(engine: Engine, run_id: str, status: str) -> dict[str, Any]:
-    """Mark a run finished or stopped."""
+def finish_run(engine: Engine, run_id: str, status: str, origin: str) -> dict[str, Any]:
+    """Mark a run finished or stopped, and grade a finished evaluation."""
     if status not in {"finished", "stopped"}:
         raise StoreError(409, "Status must be finished or stopped.")
     with engine.begin() as conn:
-        _require_run(conn, run_id)
+        run = _require_run(conn, run_id)
         conn.execute(
             update(runs)
             .where(runs.c.run_id == run_id)
             .values(status=status, finished_at=now())
         )
+        kind, set_name = run.kind, run.set_name
+    if status == "finished" and kind == "evaluation":
+        _grade_evaluation(engine, run_id, set_name, origin)
     return _saved_run(engine, run_id)
+
+
+def _grade_evaluation(engine: Engine, run_id: str, set_name: str, server: str) -> None:
+    if os.getenv("MODEL_NAME"):
+        return
+    with engine.connect() as conn:
+        subjects = _grade_subjects(conn, run_id, set_name)
+    graded = _grades_for(subjects, server)
+    cost = sum(item["cost"] for item in graded)
+    with engine.begin() as conn:
+        if graded:
+            conn.execute(
+                insert(grades),
+                [
+                    {
+                        "run_id": run_id,
+                        "claim_id": item["claim_id"],
+                        "score": item["score"],
+                        "letter": item["letter"],
+                        "same_grounds": item["same_grounds"],
+                        "same_section": item["same_section"],
+                    }
+                    for item in graded
+                ],
+            )
+        conn.execute(
+            update(runs).where(runs.c.run_id == run_id).values(judge_cost=cost)
+        )
+
+
+def _grades_for(subjects: list[dict[str, Any]], server: str) -> list[dict[str, Any]]:
+    if not subjects:
+        return []
+    with ThreadPoolExecutor(max_workers=len(subjects)) as pool:
+        graded = pool.map(lambda row: _one_grade(row, server), subjects)
+    return [item for item in graded if item is not None]
+
+
+def _one_grade(row: dict[str, Any], server: str) -> dict[str, Any] | None:
+    if row["outcome"] is None:
+        return _ungraded_decision(row["claim_id"])
+    result = grade(
+        server,
+        {
+            "handler": {
+                "decision": row["handler_outcome"],
+                "reason": row["reason"],
+                "reference": row["reference"],
+            },
+            "agent": {"decision": row["outcome"], "rationale": row["explanation"]},
+        },
+    )
+    if result is None:
+        return None
+    result["claim_id"] = row["claim_id"]
+    return result
+
+
+def _ungraded_decision(claim_id: str) -> dict[str, Any]:
+    return {
+        "claim_id": claim_id,
+        "score": 0.0,
+        "letter": "F",
+        "same_grounds": 0.0,
+        "same_section": 0.0,
+        "cost": 0.0,
+    }
+
+
+def _grade_subjects(
+    conn: Connection, run_id: str, set_name: str
+) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        select(
+            run_claims.c.claim_id,
+            decisions.c.outcome,
+            decisions.c.explanation,
+            handler_decisions.c.outcome.label("handler_outcome"),
+            handler_decisions.c.reason,
+            handler_decisions.c.reference,
+        )
+        .join(claims, claims.c.claim_id == run_claims.c.claim_id)
+        .outerjoin(decisions, decisions.c.claim_id == claims.c.claim_id)
+        .outerjoin(
+            handler_decisions,
+            and_(
+                handler_decisions.c.claim_id == claims.c.source_claim_id,
+                handler_decisions.c.set_name == set_name,
+            ),
+        )
+        .where(run_claims.c.run_id == run_id)
+        .order_by(run_claims.c.position)
+    )
+    return [dict(row._mapping) for row in rows]
+
+
+def _apply_grades(
+    engine: Engine, run_id: str, claims_out: list[dict[str, Any]]
+) -> float | None:
+    with engine.connect() as conn:
+        rows = conn.execute(select(grades).where(grades.c.run_id == run_id)).all()
+    by_id = {row.claim_id: row for row in rows}
+    scores: list[float] = []
+    for claim in claims_out:
+        row = by_id.get(claim["claim_id"])
+        if row is None:
+            claim["letter"] = None
+            claim["same_grounds"] = None
+            claim["same_section"] = None
+            continue
+        claim["letter"] = row.letter
+        claim["same_grounds"] = row.same_grounds
+        claim["same_section"] = row.same_section
+        scores.append(float(row.score))
+    if not scores:
+        return None
+    return sum(scores) / len(scores)
+
+
+def _judge_cost(engine: Engine, run_id: str) -> float:
+    with engine.connect() as conn:
+        cost = conn.execute(
+            select(runs.c.judge_cost).where(runs.c.run_id == run_id)
+        ).scalar_one()
+    return float(cost)
 
 
 def stop_running(engine: Engine) -> dict[str, str]:
@@ -243,7 +375,7 @@ def get_evaluation(engine: Engine, run_id: str) -> dict[str, Any]:
         rows = _evaluation_rows(conn, run_id, saved["set_name"])
         by_claim = _claim_seconds(conn, run_id)
     end = saved["finished_at"] or now()
-    return {
+    body = {
         **saved,
         **summarize(
             rows,
@@ -252,6 +384,9 @@ def get_evaluation(engine: Engine, run_id: str) -> dict[str, Any]:
             _seconds(saved["started_at"], end),
         ),
     }
+    body["grade"] = _apply_grades(engine, run_id, body["claims"])
+    body["judge_cost"] = _judge_cost(engine, run_id)
+    return body
 
 
 def list_evaluations(engine: Engine) -> list[dict[str, Any]]:

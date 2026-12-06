@@ -95,6 +95,8 @@ def test_get_evaluation_matches_the_hand_worked_fixture(client, engine):
                     outcome=handler,
                     payout=handler_payout,
                     tiny=True,
+                    reason="A fixture reason.",
+                    reference="Policy wording, section 3",
                 )
             )
             conn.execute(

@@ -187,6 +187,7 @@ runs = Table(
     Column("status", Text, nullable=False),
     Column("started_at", Text, nullable=False),
     Column("finished_at", Text),
+    Column("judge_cost", Float, nullable=False, server_default="0"),
 )
 run_claims = Table(
     "run_claims",
@@ -244,6 +245,8 @@ handler_decisions = Table(
     Column("outcome", Text, nullable=False),
     Column("payout", Float, nullable=False),
     Column("tiny", Boolean, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("reference", Text, nullable=False),
 )
 configurations = Table(
     "configurations",
@@ -294,6 +297,16 @@ settings_changes = Table(
     Column("handler_id", String, nullable=False),
     Column("changed_at", Text, nullable=False),
     Column("approval_limit", Float, nullable=False),
+)
+grades = Table(
+    "grades",
+    metadata,
+    Column("run_id", String, primary_key=True),
+    Column("claim_id", String, primary_key=True),
+    Column("score", Float, nullable=False),
+    Column("letter", Text, nullable=False),
+    Column("same_grounds", Float, nullable=False),
+    Column("same_section", Float, nullable=False),
 )
 
 
@@ -497,6 +510,8 @@ def _handler_rows(set_name: str, name: str) -> list[dict[str, Any]]:
             "outcome": row["decision"],
             "payout": float(row["payout"]),
             "tiny": bool(row["tiny"]),
+            "reason": row["reason"],
+            "reference": row["reference"],
         }
         for row in _load_json(name)
     ]
