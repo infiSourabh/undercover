@@ -1,10 +1,7 @@
 """The UnderCover backend."""
 
-import logging
-import os
 from typing import Any, Literal
 
-import httpx
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine
@@ -20,6 +17,8 @@ from backend.actions import (
     start_claim,
 )
 from backend.actions import decide as store_decide
+from backend.agent_service import ask_agent, notify_agent, request_run
+from backend.auth import jwks_client, require_handler, require_senior, supabase_url
 from backend.db import database_url, is_seeded, make_engine, seed
 from backend.payout import Benefit, Line, work_out_payout
 from backend.runs import (
@@ -47,7 +46,6 @@ from backend.store import read_section as load_section
 from backend.usage import record_time, record_usage
 
 router = APIRouter()
-logger = logging.getLogger(__name__)
 
 
 class DecisionBody(BaseModel):
@@ -55,10 +53,6 @@ class DecisionBody(BaseModel):
     payout: float
     explanation: str
     policy_section: str
-
-
-class SignOffBody(BaseModel):
-    handler_id: str
 
 
 class PaymentBody(BaseModel):
@@ -191,40 +185,13 @@ def decide_claim(claim_id: str, body: DecisionBody, request: Request) -> dict[st
 
 @router.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
 def sign_off_claim(
-    claim_id: str, body: SignOffBody, request: Request, tasks: BackgroundTasks
+    claim_id: str, request: Request, tasks: BackgroundTasks
 ) -> dict[str, Any]:
-    """Record a handler's sign-off, then ask the agent to pay the claim."""
-    claim = _call(sign_off, _db(request), claim_id, body.handler_id)
+    """Record the signed-in handler's sign-off, then ask the agent to pay."""
+    handler = require_senior(request)
+    claim = _call(sign_off, _db(request), claim_id, handler["handler_id"])
     tasks.add_task(notify_agent, claim_id)
     return claim
-
-
-def agent_url() -> str:
-    """Return the address of the agent's service."""
-    return os.getenv("UNDERCOVER_AGENT", "http://127.0.0.1:8002")
-
-
-def notify_agent(claim_id: str) -> None:
-    """Ask the agent to carry on a claim. The sign-off stands if it can't be reached."""
-    try:
-        httpx.post(f"{agent_url()}/claims/{claim_id}/resume", timeout=5)
-    except httpx.HTTPError as exc:
-        logger.warning("The agent could not be reached for %s: %s", claim_id, exc)
-
-
-def ask_agent(path: str, body: dict[str, Any]) -> None:
-    """Forward a start request to the agent's service. This writes no run."""
-    try:
-        response = httpx.post(f"{agent_url()}{path}", json=body, timeout=5)
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail="The agent isn't running.") from exc
-    if response.status_code == httpx.codes.CONFLICT:
-        detail = "A run is already going."
-        if response.headers.get("content-type", "").startswith("application/json"):
-            detail = str(response.json().get("detail", detail))
-        raise HTTPException(status_code=409, detail=detail)
-    if response.is_error:
-        raise HTTPException(status_code=503, detail="The agent isn't running.")
 
 
 @router.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
@@ -249,23 +216,22 @@ def run_claim(claim_id: str, body: RunBody, request: Request) -> dict[str, str]:
         raise HTTPException(
             status_code=409, detail="This claim is not waiting to be worked."
         )
-    try:
-        httpx.post(f"{agent_url()}/claims/{claim_id}/run", timeout=5)
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail="The agent isn't running.") from exc
+    request_run(claim_id)
     return {"status": "in_progress"}
 
 
 @router.post("/api/dispatches", operation_id="start_dispatch", status_code=202)
-def post_dispatch(body: DispatchBody) -> dict[str, str]:
+def post_dispatch(body: DispatchBody, request: Request) -> dict[str, str]:
     """Ask the agent's service to start a dispatch. This writes no run."""
+    require_handler(request)
     ask_agent("/dispatches", body.model_dump())
     return {"status": "accepted"}
 
 
 @router.post("/api/evaluations", operation_id="start_evaluation", status_code=202)
-def post_evaluation(body: EvaluationBody) -> dict[str, str]:
+def post_evaluation(body: EvaluationBody, request: Request) -> dict[str, str]:
     """Ask the agent's service to start an evaluation. This writes no run."""
+    require_handler(request)
     ask_agent("/evaluations", body.model_dump())
     return {"status": "accepted"}
 
@@ -402,6 +368,7 @@ def create_app(url: str | None = None) -> FastAPI:
         seed(engine)
     application = FastAPI(title="UnderCover")
     application.state.engine = engine
+    application.state.jwks = jwks_client(supabase_url())
     application.include_router(router)
     return application
 

@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
+import { DANA, MARCUS, setTestSession } from "./auth";
 import { App } from "./App";
 import { claim1001, claim1002, handlers } from "./testFixtures";
 import type { Claim } from "./types";
@@ -14,6 +15,7 @@ import type { Claim } from "./types";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  setTestSession(DANA);
 });
 
 function jsonResponse(data: unknown): Promise<Response> {
@@ -112,6 +114,24 @@ it("shows no sign-off control on an evaluation copy", async () => {
   );
   renderClaim("EV-abcdef01");
   expect(await screen.findByText(/over \$1,000/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
+});
+
+it("tells Marcus he cannot sign off a payout over the limit", async () => {
+  setTestSession(MARCUS);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (url.endsWith("/activity")) return jsonResponse([]);
+      if (url.includes("/handlers")) return jsonResponse(handlers);
+      return jsonResponse(claim1002);
+    }),
+  );
+  renderClaim("CLM-1002");
+  expect(
+    await screen.findByText("You can't sign off a payout over the limit."),
+  ).toBeDefined();
   expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
   expect(screen.queryByLabelText("Handler")).toBeNull();
 });

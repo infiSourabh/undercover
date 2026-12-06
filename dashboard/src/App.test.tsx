@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
+import { DANA, setTestSession } from "./auth";
 import { App } from "./App";
 import { queueClaim } from "./testFixtures";
 import type { DispatchRun } from "./types";
@@ -9,6 +10,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   document.documentElement.removeAttribute("data-theme");
+  setTestSession(DANA);
 });
 
 function renderApp(path = "/") {
@@ -119,6 +121,22 @@ it("shows that the agent isn't running and keeps the queue", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Start dispatch" }));
   expect(await screen.findByText("The agent isn't running.")).toBeDefined();
   expect(screen.getByText("CLM-1001")).toBeDefined();
+});
+
+it("asks for an email and password and has no sign-up", () => {
+  setTestSession(null);
+  renderApp("/sign-in");
+  expect(screen.getByLabelText("Email")).toBeDefined();
+  expect(screen.getByLabelText("Password")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Sign up" })).toBeNull();
+  expect(screen.queryByText(/sign up/i)).toBeNull();
+});
+
+it("shows who is signed in", async () => {
+  vi.stubGlobal("fetch", queueFetch([]));
+  renderApp("/");
+  expect(await screen.findByText("Dana Whitfield")).toBeDefined();
+  expect(screen.getByRole("button", { name: "Sign out" })).toBeDefined();
 });
 
 it("starts in dark mode and toggles to light", () => {

@@ -71,7 +71,14 @@ def test_handlers(client):
     handlers = response.json()
     names = {handler["name"] for handler in handlers}
     assert names == {"Dana Whitfield", "Marcus Oyelaran", "Priya Raman"}
-    assert all(handler["can_approve_over_limit"] is True for handler in handlers)
+    by_name = {
+        handler["name"]: handler["can_approve_over_limit"] for handler in handlers
+    }
+    assert by_name == {
+        "Dana Whitfield": True,
+        "Marcus Oyelaran": False,
+        "Priya Raman": False,
+    }
 
 
 def test_health(client):

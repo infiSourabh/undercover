@@ -1,11 +1,61 @@
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
+from jwt.algorithms import RSAAlgorithm
 from sqlalchemy import update
 
 from backend.db import company
 from backend.main import create_app
+
+DANA = "dana.whitfield@undercover.example"
+MARCUS = "marcus.oyelaran@undercover.example"
+
+
+def _mint(private_key, email: str) -> str:
+    return jwt.encode(
+        {
+            "email": email,
+            "aud": "authenticated",
+            "sub": email,
+            "exp": int(time.time()) + 3600,
+        },
+        private_key,
+        algorithm="RS256",
+        headers={"kid": "test-key"},
+    )
+
+
+@pytest.fixture(scope="session")
+def signing():
+    """A local stand-in that publishes the public key the backend checks."""
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = json.loads(RSAAlgorithm.to_jwk(private_key.public_key()))
+    jwk.update({"kid": "test-key", "alg": "RS256", "use": "sig"})
+    body = json.dumps({"keys": [jwk]}).encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, fmt: str, *args) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    yield {"url": url, "private": private_key}
+    server.shutdown()
 
 
 @pytest.fixture
@@ -14,7 +64,8 @@ def db_url(tmp_path: Path) -> str:
 
 
 @pytest.fixture
-def app(db_url: str):
+def app(db_url: str, signing, monkeypatch):
+    monkeypatch.setenv("VITE_SUPABASE_URL", signing["url"])
     return create_app(db_url)
 
 
@@ -24,7 +75,22 @@ def engine(app):
 
 
 @pytest.fixture
-def client(app) -> TestClient:
+def token_for(signing):
+    """A signed access token for an email address."""
+
+    def make(email: str) -> str:
+        return _mint(signing["private"], email)
+
+    return make
+
+
+@pytest.fixture
+def client(app, token_for) -> TestClient:
+    return TestClient(app, headers={"Authorization": f"Bearer {token_for(DANA)}"})
+
+
+@pytest.fixture
+def anon(app) -> TestClient:
     return TestClient(app)
 
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router";
 import { getJson, postJson } from "./api";
+import { useSession } from "./useSession";
 import {
   claimType,
   dateTime,
@@ -13,10 +14,10 @@ import type { ActivityLine, Claim, Handler } from "./types";
 
 export function ClaimPage() {
   const { claimId } = useParams();
+  const session = useSession();
   const [claim, setClaim] = useState<Claim | null>(null);
   const [activity, setActivity] = useState<ActivityLine[]>([]);
   const [handlers, setHandlers] = useState<Handler[]>([]);
-  const [handlerId, setHandlerId] = useState("");
 
   useEffect(() => {
     if (claimId === undefined) return;
@@ -30,13 +31,7 @@ export function ClaimPage() {
       },
     );
     void getJson<Handler[]>("/api/handlers").then((next) => {
-      if (!ignore) {
-        setHandlers(next);
-        setHandlerId((current) => {
-          if (current !== "" || next.length === 0) return current;
-          return next[0].handler_id;
-        });
-      }
+      if (!ignore) setHandlers(next);
     });
     return () => {
       ignore = true;
@@ -77,9 +72,10 @@ export function ClaimPage() {
           <AgentPanel claim={claim} activity={activity} />
           <ClaimActions
             claim={claim}
-            handlers={handlers}
-            handlerId={handlerId}
-            onHandlerId={setHandlerId}
+            canSignOff={
+              handlers.find((handler) => handler.email === session?.email)
+                ?.can_approve_over_limit === true
+            }
             onReload={reload}
           />
         </div>
@@ -222,15 +218,11 @@ function AgentPanel({
 
 function ClaimActions({
   claim,
-  handlers,
-  handlerId,
-  onHandlerId,
+  canSignOff,
   onReload,
 }: Readonly<{
   claim: Claim;
-  handlers: Handler[];
-  handlerId: string;
-  onHandlerId: (value: string) => void;
+  canSignOff: boolean;
   onReload: () => void;
 }>) {
   const waiting =
@@ -248,9 +240,7 @@ function ClaimActions({
   }
 
   async function signOff() {
-    await postJson(`/api/claims/${claim.claim_id}/sign-off`, {
-      handler_id: handlerId,
-    });
+    await postJson(`/api/claims/${claim.claim_id}/sign-off`, {});
     onReload();
   }
 
@@ -266,24 +256,7 @@ function ClaimActions({
           Work this claim
         </button>
       ) : null}
-      {needsSignOff ? (
-        <label>
-          Handler
-          <select
-            value={handlerId}
-            onChange={(event) => {
-              onHandlerId(event.target.value);
-            }}
-          >
-            {handlers.map((handler) => (
-              <option key={handler.handler_id} value={handler.handler_id}>
-                {handler.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      {needsSignOff ? (
+      {needsSignOff && canSignOff ? (
         <button
           type="button"
           className="secondary"
@@ -291,6 +264,9 @@ function ClaimActions({
         >
           Sign off
         </button>
+      ) : null}
+      {needsSignOff && !canSignOff ? (
+        <p>You can't sign off a payout over the limit.</p>
       ) : null}
     </section>
   );

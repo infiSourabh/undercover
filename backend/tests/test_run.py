@@ -1,4 +1,4 @@
-from backend import main
+from backend import agent_service, main
 from backend.tests.test_decisions import APPROVE_1001, APPROVE_1002
 
 
@@ -31,7 +31,9 @@ def test_sign_off_stands_when_the_agent_is_down(monkeypatch, client):
 def test_run_asks_the_agent(monkeypatch, client):
     posted: list[str] = []
     monkeypatch.delenv("UNDERCOVER_AGENT")
-    monkeypatch.setattr(main.httpx, "post", lambda url, timeout: posted.append(url))
+    monkeypatch.setattr(
+        agent_service.httpx, "post", lambda url, timeout: posted.append(url)
+    )
     response = client.post("/api/claims/CLM-1001/run", json={"thread_id": "t"})
     assert response.json() == {"status": "in_progress"}
     assert posted == ["http://127.0.0.1:8002/claims/CLM-1001/run"]

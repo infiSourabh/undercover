@@ -98,13 +98,9 @@ def test_sign_off_then_pay_over_limit(client):
     assert claim["sign_off"]["handler_name"] == "Dana Whitfield"
 
 
-def test_sign_off_missing_handler_and_under_limit(client):
+def test_sign_off_under_limit_is_refused(client):
     client.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
-    missing = client.post(
-        "/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-99"}
-    )
-    assert missing.status_code == 404
-    under = client.post("/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-01"})
+    under = client.post("/api/claims/CLM-1001/sign-off")
     assert under.status_code == 409
 
 

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from agent import dispatcher, service
-from backend import main
+from backend import agent_service
 from backend.db import runs
 from backend.runs import _saved_run
 from backend.tests.test_decisions import APPROVE_1001, APPROVE_1002
@@ -79,7 +79,7 @@ def test_a_second_dispatch_waits_for_the_first(monkeypatch, backend, engine):
         del timeout
         return agent.post(_path(url), json=json)
 
-    monkeypatch.setattr(main.httpx, "post", forward)
+    monkeypatch.setattr(agent_service.httpx, "post", forward)
     first = backend.post("/api/dispatches", json={"n": 3})
     assert first.status_code == 202
     assert started.wait(5)
@@ -147,7 +147,7 @@ def test_a_finished_dispatch_counts_what_happened(monkeypatch, backend):
         del timeout
         return agent.post(_path(url), json=json)
 
-    monkeypatch.setattr(main.httpx, "post", forward)
+    monkeypatch.setattr(agent_service.httpx, "post", forward)
     assert backend.post("/api/dispatches", json={"n": 5}).status_code == 202
     current = _wait(backend, "finished")
     assert current["approved"] == 1
@@ -189,7 +189,7 @@ def test_an_evaluation_is_stored_and_not_a_dispatch(monkeypatch, backend, engine
         del timeout
         return agent.post(_path(url), json=json)
 
-    monkeypatch.setattr(main.httpx, "post", forward)
+    monkeypatch.setattr(agent_service.httpx, "post", forward)
     response = backend.post(
         "/api/evaluations",
         json={"n": 3, "set_name": "held_out", "scope": "tiny"},

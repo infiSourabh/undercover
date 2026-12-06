@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 function venvPython(): string {
   const win = join(process.cwd(), ".venv", "Scripts", "python.exe");
@@ -25,8 +25,20 @@ const APPROVE_1002 = {
 
 test.describe.configure({ mode: "serial" });
 
+async function signIn(page: Page, email = "dana.whitfield@undercover.example") {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("link", { name: "Queue" })).toBeVisible();
+}
+
 test.beforeAll(() => {
   execFileSync(venvPython(), ["-m", "backend.seed"], { stdio: "inherit" });
+});
+
+test.beforeEach(async ({ page }) => {
+  await signIn(page);
 });
 
 test("the queue shows 25 waiting claims", async ({ page }) => {
@@ -68,7 +80,6 @@ test("a sign-off on the dashboard reaches the agent's service", async ({
   await request.post("/api/claims/CLM-1002/decision", { data: APPROVE_1002 });
   await page.goto("/claims/CLM-1002");
   await expect(page.getByRole("button", { name: "Pay" })).toHaveCount(0);
-  await page.getByLabel("Handler").selectOption({ label: "Dana Whitfield" });
   await page.getByRole("button", { name: "Sign off" }).click();
   await expect(page.getByText("In progress").first()).toBeVisible();
   await expect(page.getByText(/Dana Whitfield signed off on /)).toBeVisible();
@@ -240,6 +251,14 @@ test("an evaluation shows on the scoreboard and the queue is unchanged", async (
     (text) => text.replaceAll(/\s+/g, " ").trim(),
   );
   expect(after).toEqual(before);
+});
+
+test("signing out returns to the sign-in page", async ({ page }) => {
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByLabel("Email")).toBeVisible();
+  await expect(page.getByRole("link", { name: "CLM-1001" })).toHaveCount(0);
 });
 
 test("dark mode is the default", async ({ page }) => {
