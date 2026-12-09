@@ -72,17 +72,18 @@ def test_dispatch_and_evaluation_need_a_handler(anon, client, monkeypatch):
     assert calls == ["/dispatches", "/evaluations"]
 
 
-def test_a_run_does_not_need_a_sign_in(anon):
+def test_a_run_needs_the_key_not_a_sign_in(anon, undercover_api_key):
+    body = {
+        "kind": "dispatch",
+        "n": 3,
+        "set_name": "",
+        "scope": "",
+        "model": "openai/gpt-6-luna",
+        "reasoning": "low",
+    }
+    assert anon.post("/api/runs", json=body).status_code == 401
     created = anon.post(
-        "/api/runs",
-        json={
-            "kind": "dispatch",
-            "n": 3,
-            "set_name": "",
-            "scope": "",
-            "model": "openai/gpt-6-luna",
-            "reasoning": "low",
-        },
+        "/api/runs", json=body, headers={"X-API-Key": undercover_api_key}
     )
     assert created.status_code == 200
     assert created.json()["run_id"]

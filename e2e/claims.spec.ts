@@ -1,7 +1,25 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
+
+const AGENT_KEY = "undercover-e2e-key-at-least-32-characters";
+
+function agentPost(request: APIRequestContext, url: string, data?: unknown) {
+  return request.post(url, {
+    data,
+    headers: { "X-API-Key": AGENT_KEY },
+  });
+}
+
+function agentGet(request: APIRequestContext, url: string) {
+  return request.get(url, { headers: { "X-API-Key": AGENT_KEY } });
+}
 
 function venvPython(): string {
   const win = join(process.cwd(), ".venv", "Scripts", "python.exe");
@@ -61,14 +79,14 @@ test("an under-limit approval paid by the agent shows decided", async ({
   page,
   request,
 }) => {
-  await request.post("/api/claims/CLM-1001/decision", { data: APPROVE_1001 });
+  await agentPost(request, "/api/claims/CLM-1001/decision", APPROVE_1001);
   await page.goto("/claims/CLM-1001");
   await expect(
     page.getByText("The delay is covered. The payout is the claimed expenses."),
   ).toBeVisible();
   await expect(page.getByText("3. Trip Delay")).toBeVisible();
   await expect(page.getByRole("button", { name: "Pay" })).toHaveCount(0);
-  await request.post("/api/claims/CLM-1001/payment", { data: { amount: 420 } });
+  await agentPost(request, "/api/claims/CLM-1001/payment", { amount: 420 });
   await expect(page.getByText("Decided")).toBeVisible();
   await expect(page.getByText(/^Paid \$420\.00 on /)).toBeVisible();
 });
@@ -77,7 +95,7 @@ test("a sign-off on the dashboard reaches the agent's service", async ({
   page,
   request,
 }) => {
-  await request.post("/api/claims/CLM-1002/decision", { data: APPROVE_1002 });
+  await agentPost(request, "/api/claims/CLM-1002/decision", APPROVE_1002);
   await page.goto("/claims/CLM-1002");
   await expect(page.getByRole("button", { name: "Pay" })).toHaveCount(0);
   await page.getByRole("button", { name: "Sign off" }).click();
@@ -97,17 +115,15 @@ test("a sign-off on the dashboard reaches the agent's service", async ({
       ]),
     );
 
-  await request.post("/api/claims/CLM-1002/payment", {
-    data: { amount: 1150 },
-  });
+  await agentPost(request, "/api/claims/CLM-1002/payment", { amount: 1150 });
   await expect(page.getByText("Decided")).toBeVisible();
   await expect(page.getByText(/^Paid \$1,150\.00 on /)).toBeVisible();
   await expect(page.getByText(/Dana Whitfield signed off on /)).toBeVisible();
 });
 
 test("a claim shows the section the agent read", async ({ page, request }) => {
-  await request.post("/api/claims/CLM-1003/activity", {
-    data: { message: "Read policy wording: 3. Trip Delay" },
+  await agentPost(request, "/api/claims/CLM-1003/activity", {
+    message: "Read policy wording: 3. Trip Delay",
   });
   await page.goto("/claims/CLM-1003");
   await expect(
@@ -183,24 +199,22 @@ test("starting a dispatch asks the agent and then shows the summary", async ({
       ]),
     );
 
-  const created = await request.post("/api/runs", {
-    data: {
-      kind: "dispatch",
-      n: 3,
-      set_name: "",
-      scope: "",
-      model: "openai/gpt-6-luna",
-      reasoning: "low",
-    },
+  const created = await agentPost(request, "/api/runs", {
+    kind: "dispatch",
+    n: 3,
+    set_name: "",
+    scope: "",
+    model: "openai/gpt-6-luna",
+    reasoning: "low",
   });
   const run = (await created.json()) as { run_id: string };
-  await request.post(`/api/runs/${run.run_id}/claims`, {
-    data: { claim_ids: ["CLM-1001"] },
+  await agentPost(request, `/api/runs/${run.run_id}/claims`, {
+    claim_ids: ["CLM-1001"],
   });
-  await request.post("/api/claims/CLM-1001/decision", { data: APPROVE_1001 });
-  await request.post("/api/claims/CLM-1001/payment", { data: { amount: 420 } });
-  await request.post(`/api/runs/${run.run_id}/finish`, {
-    data: { status: "finished" },
+  await agentPost(request, "/api/claims/CLM-1001/decision", APPROVE_1001);
+  await agentPost(request, "/api/claims/CLM-1001/payment", { amount: 420 });
+  await agentPost(request, `/api/runs/${run.run_id}/finish`, {
+    status: "finished",
   });
   await expect(page.getByText(/Approved 1/)).toBeVisible();
   await expect(page.getByText(/Model cost/)).toBeVisible();
@@ -236,20 +250,18 @@ test("an evaluation shows on the scoreboard and the queue is unchanged", async (
   const before = (await page.locator(".stats .pill").allInnerTexts()).map(
     (text) => text.replaceAll(/\s+/g, " ").trim(),
   );
-  const created = await request.post("/api/runs", {
-    data: {
-      kind: "evaluation",
-      n: 5,
-      set_name: "queue",
-      scope: "tiny",
-      model: "openai/gpt-6-luna",
-      reasoning: "low",
-    },
+  const created = await agentPost(request, "/api/runs", {
+    kind: "evaluation",
+    n: 5,
+    set_name: "queue",
+    scope: "tiny",
+    model: "openai/gpt-6-luna",
+    reasoning: "low",
   });
   expect(created.ok()).toBeTruthy();
   const run = (await created.json()) as { run_id: string };
   const scored = (await (
-    await request.get(`/api/evaluations/${run.run_id}`)
+    await agentGet(request, `/api/evaluations/${run.run_id}`)
   ).json()) as {
     claims: { claim_id: string; source_claim_id: string }[];
   };
@@ -263,16 +275,15 @@ test("an evaluation shows on the scoreboard and the queue is unchanged", async (
     ["CLM-1015", "approve", 80],
     ["CLM-1017", "refer", 0],
   ] as const) {
-    const decision = await request.post(
+    const decision = await agentPost(
+      request,
       `/api/claims/${copy[source]}/decision`,
-      {
-        data: { ...note, outcome, payout },
-      },
+      { ...note, outcome, payout },
     );
     expect(decision.ok()).toBeTruthy();
   }
-  const finished = await request.post(`/api/runs/${run.run_id}/finish`, {
-    data: { status: "finished" },
+  const finished = await agentPost(request, `/api/runs/${run.run_id}/finish`, {
+    status: "finished",
   });
   expect(finished.ok()).toBeTruthy();
   const judged = await request.get("http://127.0.0.1:8005/calls");
@@ -308,13 +319,15 @@ test("dark mode is the default", async ({ page }) => {
 });
 
 test("dana approves a proposal the api recorded", async ({ page, request }) => {
-  const created = await request.post("/api/rounds/record", {
-    data: { thread_id: "e2e-round" },
+  const created = await agentPost(request, "/api/rounds/record", {
+    thread_id: "e2e-round",
   });
   expect(created.ok()).toBeTruthy();
   const round = (await created.json()) as { round_id: string };
-  const recorded = await request.post(`/api/rounds/${round.round_id}/record`, {
-    data: {
+  const recorded = await agentPost(
+    request,
+    `/api/rounds/${round.round_id}/record`,
+    {
       stage: "A change is waiting for approval",
       done: 0,
       of: 0,
@@ -325,7 +338,7 @@ test("dana approves a proposal the api recorded", async ({ page, request }) => {
       recipe: "",
       reason: "It should approve less.",
     },
-  });
+  );
   expect(recorded.ok()).toBeTruthy();
   await page.goto("/improvement");
   await page.getByRole("button", { name: "Approve" }).click();

@@ -3,6 +3,7 @@
 from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine, select
 
@@ -18,7 +19,13 @@ from backend.actions import (
 )
 from backend.actions import decide as store_decide
 from backend.agent_service import ask_agent, notify_agent, request_run
-from backend.auth import jwks_client, require_handler, require_senior, supabase_url
+from backend.auth import (
+    guard_request,
+    jwks_client,
+    require_handler,
+    require_senior,
+    supabase_url,
+)
 from backend.db import database_url, is_seeded, make_engine, recipes, seed
 from backend.db import settings as settings_table
 from backend.judge import origin as openrouter_origin
@@ -319,6 +326,7 @@ def post_start(claim_id: str, body: StartBody, request: Request) -> dict[str, An
 @router.post("/api/claims/{claim_id}/run", operation_id="run_claim")
 def run_claim(claim_id: str, body: RunBody, request: Request) -> dict[str, str]:
     """Ask the agent's service to work one claim."""
+    require_handler(request)
     claim = load_claim(_db(request), claim_id)
     if claim is None:
         raise HTTPException(status_code=404, detail=f"Claim {claim_id} not found.")
@@ -678,6 +686,15 @@ def create_app(url: str | None = None) -> FastAPI:
     application.state.jwks = jwks_client(supabase_url())
     application.state.openrouter_origin = openrouter_origin()
     application.include_router(router)
+
+    @application.middleware("http")
+    async def guard(request: Request, call_next):
+        try:
+            guard_request(request)
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+        return await call_next(request)
+
     return application
 
 

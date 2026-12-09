@@ -1,4 +1,5 @@
 import json
+import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -84,9 +85,23 @@ def token_for(signing):
     return make
 
 
+@pytest.fixture(autouse=True)
+def undercover_api_key(monkeypatch) -> str:
+    """The key the agent's calls send. One test removes it."""
+    key = secrets.token_urlsafe(32)
+    monkeypatch.setenv("UNDERCOVER_API_KEY", key)
+    return key
+
+
 @pytest.fixture
-def client(app, token_for) -> TestClient:
-    return TestClient(app, headers={"Authorization": f"Bearer {token_for(DANA)}"})
+def client(app, token_for, undercover_api_key) -> TestClient:
+    return TestClient(
+        app,
+        headers={
+            "Authorization": f"Bearer {token_for(DANA)}",
+            "X-API-Key": undercover_api_key,
+        },
+    )
 
 
 @pytest.fixture

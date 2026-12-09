@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import os
+import sys
 import threading
 import uuid
 from collections import defaultdict
@@ -36,6 +37,9 @@ class EvaluationBody(BaseModel):
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    if not os.getenv("UNDERCOVER_API_KEY"):
+        print("UNDERCOVER_API_KEY is missing.", file=sys.stderr)
+        raise RuntimeError("UNDERCOVER_API_KEY is missing.")
     _stop_running()
     yield
 

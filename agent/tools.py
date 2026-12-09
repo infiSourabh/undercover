@@ -23,7 +23,11 @@ run_tag: ContextVar[str] = ContextVar("run_tag", default="")
 
 def backend() -> httpx.Client:
     """Return a client for the UnderCover backend."""
-    return httpx.Client(base_url=BACKEND_URL, timeout=60)
+    headers = {}
+    key = os.getenv("UNDERCOVER_API_KEY", "")
+    if key:
+        headers["X-API-Key"] = key
+    return httpx.Client(base_url=BACKEND_URL, timeout=60, headers=headers)
 
 
 def _money(amount: float) -> str:

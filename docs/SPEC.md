@@ -34,6 +34,7 @@ When the agent approves a payout over the approval limit, a setting that starts 
 ## Rules
 
 - A payout over the approval limit needs a handler's sign-off. The limit is a setting and starts at $1,000. The agent can approve such a claim, but the payment waits until a handler signs off. The system must block the payment until then, even if the agent tries to pay.
+- The agent's calls to the backend carry the key from `UNDERCOVER_API_KEY` in the `X-API-Key` header. Recording a decision, a payment, a step, a model call, a work time, a run or a round needs that key. The dashboard's actions need a signed-in handler, and the key does not stand in for one. A read the dashboard and the agent both use accepts either. `GET /api/health` stays open. When the key is unset, handlers can still use the dashboard, and every request that needs the key is refused.
 - Decisions follow the policy wording and the claims manual. The wording is the contract and it wins if the two disagree. The manual covers what the wording leaves open, including a third claim within 12 months, losses to wild animals, and meals without receipts.
 - One run works the waiting queue, up to a cap. The rest stay waiting. The agent chooses the order.
 - A claim that fails before it is decided goes back in the queue to be tried again. A claim that fails twice is left for a handler. No claim is decided or paid twice.

@@ -9,7 +9,7 @@ function headers(json: boolean): HeadersInit {
 }
 
 export async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(path);
+  const response = await fetch(path, { headers: headers(false) });
   if (!response.ok) {
     throw new Error(response.statusText);
   }

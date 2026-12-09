@@ -1,9 +1,10 @@
 import sys
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
-from agent import dispatcher, graph, main, service, tools
+from agent import dispatcher, graph, improver_api, main, service, tools
 from agent.__main__ import cli as agent_entry
 
 
@@ -101,6 +102,23 @@ def test_tracing_only_with_langfuse_keys(monkeypatch):
         "langfuse_session_id": "CLM-1001-thread-1",
         "langfuse_tags": ["run-1"],
     }
+
+
+def test_the_clients_read_the_key_when_they_are_made(monkeypatch):
+    monkeypatch.setenv("UNDERCOVER_API_KEY", "a" * 32)
+    with tools.backend() as first, improver_api.backend() as improver:
+        assert first.headers["X-API-Key"] == "a" * 32
+        assert improver.headers["X-API-Key"] == "a" * 32
+    monkeypatch.setenv("UNDERCOVER_API_KEY", "b" * 43)
+    with tools.backend() as second:
+        assert second.headers["X-API-Key"] == "b" * 43
+
+
+def test_the_service_refuses_to_start_without_the_key(monkeypatch, capsys):
+    monkeypatch.delenv("UNDERCOVER_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="UNDERCOVER_API_KEY is missing."):
+        TestClient(service.app).__enter__()
+    assert "UNDERCOVER_API_KEY is missing." in capsys.readouterr().err
 
 
 def test_service_resumes_and_runs(monkeypatch):

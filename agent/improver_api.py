@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextvars
+import os
 from typing import Any
 
 import httpx
@@ -15,7 +16,11 @@ BACKEND_URL = "http://localhost:8000"
 
 def backend() -> httpx.Client:
     """Return a client for the UnderCover backend."""
-    return httpx.Client(base_url=BACKEND_URL, timeout=60)
+    headers = {}
+    key = os.getenv("UNDERCOVER_API_KEY", "")
+    if key:
+        headers["X-API-Key"] = key
+    return httpx.Client(base_url=BACKEND_URL, timeout=60, headers=headers)
 
 
 def results(round_id: str) -> dict[str, Any]:
