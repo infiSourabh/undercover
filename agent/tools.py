@@ -179,9 +179,14 @@ def tracing(claim_id: str, thread_id: str, run_id: str = "") -> RunnableConfig:
     return config
 
 
+def model_name() -> str | None:
+    """The one place MODEL_NAME is read. Empty is the same as unset."""
+    return os.getenv("MODEL_NAME") or None
+
+
 def model() -> ChatOpenAI:
     """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
-    name = os.getenv("MODEL_NAME")
+    name = model_name()
     return ChatOpenAI(
         model=name or DEFAULT_MODEL,
         base_url=OPENROUTER_BASE_URL,

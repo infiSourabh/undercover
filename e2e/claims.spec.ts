@@ -59,10 +59,11 @@ test.beforeEach(async ({ page }) => {
   await signIn(page);
 });
 
-test("the queue shows 25 waiting claims", async ({ page }) => {
+test("the queue shows 26 waiting claims", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("a.claim-id")).toHaveCount(25);
+  await expect(page.locator("a.claim-id")).toHaveCount(26);
   await expect(page.getByRole("link", { name: "CLM-1001" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "CLM-1901" })).toBeVisible();
   await expect(page.getByText("Waiting").first()).toBeVisible();
 });
 

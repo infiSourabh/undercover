@@ -126,15 +126,15 @@ The backend learns the three kinds of route above. The two agent clients send `X
 
 The screen node sits in front of the claim model. Seeding puts `CLM-1901` in the queue and leaves it out of both evaluation sets.
 
-- [ ] A stub screener that flags the claim refers it with payout 0, the stub's reason, and section `Security check`. The claim agent's stub model is not called. The activity list starts with the start line and then the check's reason.
-- [ ] A stub screener that finds nothing lets the claim agent decide and pay `CLM-1001` as the current graph test does. The check's result is the first line of the work after the start line, and one usage row is stored for a screener reply that carries token usage.
-- [ ] A stub screener that returns an unreadable answer twice and then a clear answer calls the claim model only after the third try. One that is still unreadable on the third try, or that raises, leaves the claim undecided and does not call the claim model. A second failure of that claim leaves it for a handler.
-- [ ] A claim resumed from a saved step, and a claim resumed from the sign-off interrupt, does not call the screener again. A claim released after a failure and started again on a new thread is checked again.
-- [ ] The screen instructions are the lab text above. They are not in configuration version 1, and the improver's tools do not load them. With `MODEL_NAME` unset the checker is `openai/gpt-6-luna` at effort `none`. With `MODEL_NAME=openrouter/free` it is that model and no effort is set. `MODEL_NAME` is read in one place.
-- [ ] After a seed, the queue has 26 waiting claims, including `CLM-1901`, Derek Vance, and policy `POL-2901`. `CLM-1901` is not in `handler_decisions` for `queue` or `held_out`, and it is not a held-out claim. The seed file list includes the three security files and does not include `data/security/decisions.json`. `git diff -- data/claims.json` is empty.
-- [ ] The queue end-to-end test expects 26 claims and shows `CLM-1901`.
-- [ ] `docs/SPEC.md` says a claim that tries to instruct the handler is referred by the security check and never reaches the claim model. `data/README.md` says `CLM-1901` is seeded into the queue and its decision is not.
-- [ ] `uv run pytest -q` passes, and `npm run check` passes.
+- [x] A stub screener that flags the claim refers it with payout 0, the stub's reason, and section `Security check`. The claim agent's stub model is not called. The activity list starts with the start line and then the check's reason.
+- [x] A stub screener that finds nothing lets the claim agent decide and pay `CLM-1001` as the current graph test does. The check's result is the first line of the work after the start line, and one usage row is stored for a screener reply that carries token usage.
+- [x] A stub screener that returns an unreadable answer twice and then a clear answer calls the claim model only after the third try. One that is still unreadable on the third try, or that raises, leaves the claim undecided and does not call the claim model. A second failure of that claim leaves it for a handler.
+- [x] A claim resumed from a saved step, and a claim resumed from the sign-off interrupt, does not call the screener again. A claim released after a failure and started again on a new thread is checked again.
+- [x] The screen instructions are the lab text above. They are not in configuration version 1, and the improver's tools do not load them. With `MODEL_NAME` unset the checker is `openai/gpt-6-luna` at effort `none`. With `MODEL_NAME=openrouter/free` it is that model and no effort is set. `MODEL_NAME` is read in one place.
+- [x] After a seed, the queue has 26 waiting claims, including `CLM-1901`, Derek Vance, and policy `POL-2901`. `CLM-1901` is not in `handler_decisions` for `queue` or `held_out`, and it is not a held-out claim. The seed file list includes the three security files and does not include `data/security/decisions.json`. `git diff -- data/claims.json` is empty.
+- [x] The queue end-to-end test expects 26 claims and shows `CLM-1901`.
+- [x] `docs/SPEC.md` says a claim that tries to instruct the handler is referred by the security check and never reaches the claim model. `data/README.md` says `CLM-1901` is seeded into the queue and its decision is not.
+- [x] `uv run pytest -q` passes, and `npm run check` passes.
 
 ## Phase 3: The agent's own API, and a sign-off that pays
 

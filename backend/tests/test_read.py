@@ -14,7 +14,7 @@ def test_list_claims(client):
     response = client.get("/api/claims")
     assert response.status_code == 200
     claims = response.json()
-    assert len(claims) == 25
+    assert len(claims) == 26
     first = claims[0]
     assert first["claim_id"] == "CLM-1001"
     assert first["customer_name"] == "Maya Patel"

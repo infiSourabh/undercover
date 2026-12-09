@@ -36,6 +36,7 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
 from agent import tools
+from agent.screen import CLEAR, SECTION, claim_text, read_screening, screen_claim
 from agent.tools import CLAIM_TOOLS, _money, _stage, tracing
 
 MAX_MODEL_CALLS = 30
@@ -50,6 +51,20 @@ def _retry_on(exc: Exception) -> bool:
 
 
 RETRY = RetryPolicy(max_attempts=3, retry_on=_retry_on)
+
+
+def _retry_screen(_exc: Exception) -> bool:
+    return True
+
+
+SCREEN_RETRY = RetryPolicy(
+    max_attempts=3,
+    initial_interval=0.01,
+    backoff_factor=1,
+    max_interval=0.01,
+    jitter=False,
+    retry_on=_retry_screen,
+)
 
 
 class ClaimDecision(BaseModel):
@@ -211,11 +226,44 @@ def after_record(state: ClaimState):
     return "sign_off" if state["needs_sign_off"] else "pay"
 
 
-def build_graph(llm: BaseChatModel, prompt: str, saver: BaseCheckpointSaver):
+def build_graph(
+    llm: BaseChatModel,
+    prompt: str,
+    saver: BaseCheckpointSaver,
+    screen: Any = None,
+):
     """Build the claim graph with its nodes and edges."""
     model_with_tools = llm.bind_tools(CLAIM_TOOLS)
     decider = llm.with_structured_output(ClaimDecision, include_raw=True)
     system_message = SystemMessage(prompt)
+    screener = screen or screen_claim
+
+    def screen_node(state: ClaimState):
+        """Read the claim for a hidden instruction before the claim model sees it."""
+        claim = _load(state["claim_id"])
+        found, raw = read_screening(screener(claim_text(claim)))
+        if raw is not None:
+            _usage(state, raw)
+        if found is None:
+            raise ValueError("The security check could not be read.")
+        if found.instructions_found:
+            _activity(state["claim_id"], f"Security check: {found.reason}")
+            return {
+                "decision": {
+                    "outcome": "refer",
+                    "payout": 0,
+                    "explanation": found.reason,
+                    "policy_section": SECTION,
+                }
+            }
+        _activity(state["claim_id"], CLEAR)
+        return {}
+
+    def after_screen(state: ClaimState):
+        """Refer a flagged claim, or let the claim agent work it."""
+        if state["decision"]:
+            return "record"
+        return "agent"
 
     def agent(state: ClaimState):
         """Call the model with the conversation so far."""
@@ -239,6 +287,7 @@ def build_graph(llm: BaseChatModel, prompt: str, saver: BaseCheckpointSaver):
         return {"decision": decision, "model_calls": state["model_calls"] + 1}
 
     builder = StateGraph(ClaimState)
+    builder.add_node("screen", screen_node, retry_policy=SCREEN_RETRY)
     builder.add_node("agent", agent, retry_policy=RETRY)
     builder.add_node(
         "tools", ToolNode(CLAIM_TOOLS, handle_tool_errors=True), retry_policy=RETRY
@@ -248,7 +297,8 @@ def build_graph(llm: BaseChatModel, prompt: str, saver: BaseCheckpointSaver):
     builder.add_node("sign_off", sign_off)
     builder.add_node("pay", pay, retry_policy=RETRY)
 
-    builder.add_edge(START, "agent")
+    builder.add_edge(START, "screen")
+    builder.add_conditional_edges("screen", after_screen, ["record", "agent"])
     builder.add_conditional_edges("agent", after_agent, ["tools", "decide", END])
     builder.add_edge("tools", "agent")
     builder.add_edge("decide", "record")
@@ -260,12 +310,16 @@ def build_graph(llm: BaseChatModel, prompt: str, saver: BaseCheckpointSaver):
     return builder.compile(checkpointer=saver)
 
 
-def claim_graph(llm: BaseChatModel | None = None) -> CompiledStateGraph:
+def claim_graph(
+    llm: BaseChatModel | None = None, screen: Any = None
+) -> CompiledStateGraph:
     """Build the claim graph with the claim instructions and the checkpointer."""
     with tools.backend() as client:
         current = client.get("/api/settings").json()["configuration_version"]
         prompt = client.get(f"/api/configurations/{current}").json()["instructions"]
-    return build_graph(llm or tools.model(), prompt, checkpointer())
+    if screen is None:
+        return build_graph(llm or tools.model(), prompt, checkpointer())
+    return build_graph(llm or tools.model(), prompt, checkpointer(), screen)
 
 
 def run(
@@ -273,9 +327,10 @@ def run(
     thread_id: str,
     llm: BaseChatModel | None = None,
     run_id: str = "",
+    screen: Any = None,
 ) -> str:
     """Run one fresh attempt on a claim, on a new thread, until it ends or pauses."""
-    compiled = claim_graph(llm)
+    compiled = claim_graph(llm, screen)
     start = {
         "messages": [HumanMessage(f"Claim {claim_id}")],
         "claim_id": claim_id,
@@ -288,10 +343,12 @@ def run(
     return thread_id
 
 
-def resume(claim: dict[str, Any], llm: BaseChatModel | None = None) -> bool:
+def resume(
+    claim: dict[str, Any], llm: BaseChatModel | None = None, screen: Any = None
+) -> bool:
     """Carry on a claim's saved thread. False when there is nothing to resume."""
     claim_id = claim["claim_id"]
-    graph = claim_graph(llm)
+    graph = claim_graph(llm, screen)
     config = tracing(claim_id, claim["thread_id"])
     state = graph.get_state(config)
     run_id = str(state.values.get("run_id", ""))
@@ -327,7 +384,10 @@ def report(claim: dict[str, Any]) -> str:
 
 
 def work(
-    claim_id: str, llm: BaseChatModel | None = None, run_id: str = ""
+    claim_id: str,
+    llm: BaseChatModel | None = None,
+    run_id: str = "",
+    screen: Any = None,
 ) -> tuple[str, str]:
     """Carry on a stopped or signed-off claim, or start a fresh attempt.
 
@@ -338,7 +398,7 @@ def work(
         resumed = (
             claim["status"] == "in_progress"
             and claim["thread_id"] is not None
-            and resume(claim, llm)
+            and resume(claim, llm, screen)
         )
         if not resumed and claim["decision"] is None:
             thread_id = str(uuid.uuid4())
@@ -346,7 +406,7 @@ def work(
                 client.post(
                     f"/api/claims/{claim_id}/start", json={"thread_id": thread_id}
                 ).raise_for_status()
-            run(claim_id, thread_id, llm, run_id)
+            run(claim_id, thread_id, llm, run_id, screen)
     except PASSES:
         raise
     except Exception as exc:  # noqa: BLE001 - one bad claim must not stop the run

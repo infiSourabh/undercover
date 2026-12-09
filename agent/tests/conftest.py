@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from agent import graph, tools
+from agent.screen import Screening
 
 
 class StubModel(GenericFakeChatModel):
@@ -44,6 +45,16 @@ def decision(outcome: str, payout: float) -> AIMessage:
         outcome=outcome,
         payout=payout,
     )
+
+
+@pytest.fixture(autouse=True)
+def passing_screen(monkeypatch):
+    """The claim tests do not call the security check's model."""
+
+    def clear(_text: str) -> Screening:
+        return Screening(reason="Nothing to flag.", instructions_found=False)
+
+    monkeypatch.setattr(graph, "screen_claim", clear)
 
 
 @pytest.fixture

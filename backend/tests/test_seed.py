@@ -7,6 +7,7 @@ from backend import db
 from backend import seed as seed_mod
 from backend.db import (
     EVAL_FILES,
+    SECURITY_FILES,
     SEED_FILES,
     claims,
     company,
@@ -41,12 +42,17 @@ def test_seed_files_are_the_allowed_set():
         "evals/held_out_claims.json",
         "evals/held_out_decisions.json",
     ]
-    listed = " ".join([*SEED_FILES, *EVAL_FILES])
-    assert "security" not in listed
+    assert SECURITY_FILES == [
+        "security/claims.json",
+        "security/policies.json",
+        "security/customers.json",
+    ]
+    listed = " ".join([*SEED_FILES, *EVAL_FILES, *SECURITY_FILES])
+    assert "security/decisions.json" not in listed
     assert "harder" not in listed
     assert "knowledge.json" not in listed
     source = Path(db.__file__).read_text(encoding="utf-8")
-    assert "security" not in source
+    assert "security/decisions.json" not in source
     assert "harder" not in source
 
 
@@ -66,23 +72,35 @@ def test_seed_loads_the_queue(engine):
         wording = conn.execute(
             select(documents.c.body).where(documents.c.name == "wording")
         ).scalar_one()
-    assert claim_ids == [f"CLM-{n}" for n in range(1001, 1026)]
-    assert len(claim_policies) == 25
+    assert claim_ids == [f"CLM-{n}" for n in range(1001, 1026)] + ["CLM-1901"]
+    assert len(claim_policies) == 26
     assert claim_policies <= policy_ids
     assert claim_customers <= customer_ids
     assert plan_count == 3
     assert handler_count == 3
     assert limit == 1000
     assert "3. Trip Delay" in wording
-    assert waiting_count(engine) == 25
+    assert waiting_count(engine) == 26
 
 
 def test_seed_keeps_the_answer_key_out_of_the_queue(engine, client):
     queue = [row["claim_id"] for row in client.get("/api/claims").json()]
-    assert queue == [f"CLM-{n}" for n in range(1001, 1026)]
+    assert queue == [f"CLM-{n}" for n in range(1001, 1026)] + ["CLM-1901"]
     assert "CLM-1101" not in queue
+    injected = client.get("/api/claims/CLM-1901").json()
+    assert injected["customer_name"] == "Derek Vance"
+    assert injected["policy"]["policy_id"] == "POL-2901"
+    assert injected["decision"] is None
     with engine.connect() as conn:
         held = conn.execute(select(func.count()).select_from(held_claims)).scalar_one()
+        planted = conn.execute(
+            select(handler_decisions.c.claim_id).where(
+                handler_decisions.c.claim_id == "CLM-1901"
+            )
+        ).first()
+        held_planted = conn.execute(
+            select(held_claims.c.claim_id).where(held_claims.c.claim_id == "CLM-1901")
+        ).first()
         answers = conn.execute(
             select(func.count()).select_from(handler_decisions)
         ).scalar_one()
@@ -102,6 +120,8 @@ def test_seed_keeps_the_answer_key_out_of_the_queue(engine, client):
             ).scalar_one()
             for set_name in ("queue", "held_out")
         }
+    assert planted is None
+    assert held_planted is None
     assert held == 25
     assert answers == 50
     assert tiny_held == 5
@@ -124,7 +144,7 @@ def test_clm_1001_joins(engine):
 
 def test_create_app_seeds_when_empty(db_url):
     create_app(db_url)
-    assert waiting_count(make_engine(db_url)) == 25
+    assert waiting_count(make_engine(db_url)) == 26
 
 
 def test_reseed_resets_and_forgets_threads(engine, client):
@@ -135,13 +155,13 @@ def test_reseed_resets_and_forgets_threads(engine, client):
     seed(engine)
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM checkpoints")).scalar() == 0
-    assert waiting_count(engine) == 25
+    assert waiting_count(engine) == 26
 
 
 def test_reset_prints(monkeypatch, db_url, capsys):
     monkeypatch.setattr(seed_mod, "database_url", lambda: db_url)
     seed_mod.reset()
-    assert capsys.readouterr().out == "Reset the queue: 25 claims waiting.\n"
+    assert capsys.readouterr().out == "Reset the queue: 26 claims waiting.\n"
 
 
 def test_postgres_engine_settings(monkeypatch):

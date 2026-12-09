@@ -77,11 +77,11 @@ def _busy_detail() -> str:
 
 
 def _model_name() -> str:
-    return os.getenv("MODEL_NAME") or tools.DEFAULT_MODEL
+    return tools.model_name() or tools.DEFAULT_MODEL
 
 
 def _reasoning() -> str:
-    return "default" if os.getenv("MODEL_NAME") else "low"
+    return "default" if tools.model_name() else "low"
 
 
 def _busy() -> list[str]:

@@ -50,7 +50,7 @@ class _OneAtATime(AgentMiddleware):
 
 def improver_model() -> ChatOpenAI:
     """GPT-6 Luna at medium effort, or MODEL_NAME at the default effort."""
-    name = os.getenv("MODEL_NAME")
+    name = tools.model_name()
     return ChatOpenAI(
         model=name or tools.DEFAULT_MODEL,
         base_url=tools.OPENROUTER_BASE_URL,

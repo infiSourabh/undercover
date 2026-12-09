@@ -43,6 +43,11 @@ SEED_FILES = [
     "policy_wording.md",
     "claims_manual.md",
 ]
+SECURITY_FILES = [
+    "security/claims.json",
+    "security/policies.json",
+    "security/customers.json",
+]
 QUEUE_DECISIONS = "evals/decisions.json"
 HELD_CLAIMS = "evals/held_out_claims.json"
 HELD_DECISIONS = "evals/held_out_decisions.json"
@@ -422,14 +427,8 @@ def _seed_rows() -> dict[Table, list[dict[str, Any]]]:
             }
             for add_on in plans_file["add_ons"]
         ],
-        customers: [
-            {
-                "customer_id": customer["customer_id"],
-                "name": customer["name"],
-                "previous_claims": json.dumps(customer["previous_claims"]),
-            }
-            for customer in _load_json("customers.json")
-        ],
+        customers: _customer_rows("customers.json")
+        + _customer_rows("security/customers.json"),
         handlers: [
             {
                 "handler_id": handler["handler_id"],
@@ -440,8 +439,10 @@ def _seed_rows() -> dict[Table, list[dict[str, Any]]]:
             }
             for handler in _load_json("handlers.json")
         ],
-        policies: [_policy_row(policy) for policy in _load_json("policies.json")],
-        claims: [_claim_row(claim) for claim in _load_json("claims.json")],
+        policies: [_policy_row(policy) for policy in _load_json("policies.json")]
+        + [_policy_row(policy) for policy in _load_json("security/policies.json")],
+        claims: [_claim_row(claim) for claim in _load_json("claims.json")]
+        + [_claim_row(claim) for claim in _load_json("security/claims.json")],
         held_claims: _held_rows(),
         handler_decisions: _handler_rows("queue", QUEUE_DECISIONS)
         + _handler_rows("held_out", HELD_DECISIONS),
@@ -459,6 +460,17 @@ def _seed_rows() -> dict[Table, list[dict[str, Any]]]:
         recipes: [_recipe_row()],
         settings: [_settings_row()],
     }
+
+
+def _customer_rows(name: str) -> list[dict[str, Any]]:
+    return [
+        {
+            "customer_id": customer["customer_id"],
+            "name": customer["name"],
+            "previous_claims": json.dumps(customer["previous_claims"]),
+        }
+        for customer in _load_json(name)
+    ]
 
 
 def _policy_row(policy: dict[str, Any]) -> dict[str, Any]:

@@ -4,8 +4,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import dispatcher, graph, improver_api, main, service, tools
+from agent import dispatcher, graph, improver_api, main, screen, service, tools
 from agent.__main__ import cli as agent_entry
+from agent.screen import checker
 
 
 def test_module_entrypoint():
@@ -34,6 +35,24 @@ def test_the_agent_cant_read_the_scoreboard():
         assert word not in text
 
 
+def test_the_check_uses_model_name(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.delenv("MODEL_NAME", raising=False)
+    luna = checker()
+    assert luna.model_name == "openai/gpt-6-luna"
+    assert luna.reasoning_effort == "none"
+    monkeypatch.setenv("MODEL_NAME", "openrouter/free")
+    free = checker()
+    assert free.model_name == "openrouter/free"
+    assert not free.reasoning_effort
+    reads = [
+        path.name
+        for path in Path("agent").glob("*.py")
+        if 'getenv("MODEL_NAME")' in path.read_text(encoding="utf-8")
+    ]
+    assert reads == ["tools.py"]
+
+
 def test_model_name(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
@@ -47,10 +66,11 @@ def test_model_name(monkeypatch):
 
 
 def test_tools_do_not_read_held_out_data():
-    for module in (tools, graph, dispatcher, main):
+    for module in (tools, graph, dispatcher, main, screen):
         source = Path(str(module.__file__)).read_text()
         assert "evals" not in source
-        assert "security" not in source
+        assert "data/security" not in source
+        assert "security/" not in source
 
 
 def test_calculate_payout_records_the_payout(backend):
