@@ -1,14 +1,16 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-const dev = process.env.npm_lifecycle_event === "dev:dashboard";
+const event = process.env.npm_lifecycle_event;
+const rootEnv = event === "dev:dashboard" || event === "build";
 
 export default defineConfig({
-  envDir: dev ? ".." : ".",
+  envDir: rootEnv ? ".." : ".",
   plugins: [react()],
   server: {
     proxy: { "/api": process.env.UNDERCOVER_API ?? "http://127.0.0.1:8000" },
   },
+  build: { chunkSizeWarningLimit: 600 },
   test: {
     environment: "jsdom",
     coverage: {

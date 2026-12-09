@@ -27,6 +27,7 @@ from sqlalchemy import (
     table,
     text,
 )
+from sqlalchemy.pool import NullPool
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
@@ -389,12 +390,17 @@ def make_engine(url: str) -> Engine:
         return create_engine(url)
     url = url.replace("postgresql://", "postgresql+psycopg://", 1)
     url = url.replace("postgres://", "postgresql+psycopg://", 1)
+    connect_args: dict[str, Any] = {"options": f"-c search_path={SCHEMA}"}
+    on_lambda = bool(os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+    if on_lambda:
+        connect_args["prepare_threshold"] = None
+        return create_engine(url, poolclass=NullPool, connect_args=connect_args)
     return create_engine(
         url,
         pool_size=4,
         max_overflow=0,
         pool_pre_ping=True,
-        connect_args={"options": f"-c search_path={SCHEMA}"},
+        connect_args=connect_args,
     )
 
 

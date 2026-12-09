@@ -7,6 +7,7 @@
 - Python: ruff (lint and format), pyright, and pytest with 80% coverage
 - TypeScript: ESLint, Prettier, tsc, and vitest with 80% coverage
 - Playwright end-to-end tests, on ports 8001 and 5174 with a stand-in for the agent's service on 8003, so they never reach the servers `npm run dev` starts
+- A server-group import: `uv run --isolated --only-group server python -c "import backend.main"` from a temporary directory, so the import does not use the project environment and does not seed a database
 
 The checks never read `.env`: they run on SQLite and need no Supabase, Langfuse or OpenRouter.
 

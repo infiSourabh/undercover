@@ -11,9 +11,11 @@
     "dev:backend": "uv run --env-file .env -m uvicorn backend.main:app --reload --reload-dir backend",
     "dev:agent": "uv run --env-file .env -m uvicorn agent.service:app --port 8002",
     "dev:dashboard": "vite dashboard",
+    "build": "vite build dashboard",
     "seed": "uv run --env-file .env -m backend.seed",
     "format": "uv run ruff format && prettier --write -u dashboard e2e *.config.*",
-    "check": "npm run check:python && npm run check:ts && npm run e2e",
+    "check": "npm run check:python && npm run check:ts && npm run e2e && npm run check:server",
+    "check:server": "node scripts/check-server-import.mjs",
     "check:python": "uv run ruff format --check && uv run ruff check && pyright && uv run pytest -q",
     "check:ts": "prettier --check -u dashboard e2e *.config.* && eslint dashboard e2e *.config.* && tsc && vitest run --root dashboard --coverage",
     "e2e": "playwright test"

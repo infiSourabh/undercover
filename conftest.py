@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from jwt.algorithms import RSAAlgorithm
 from sqlalchemy import update
 
-from backend.db import settings
+from backend.db import is_seeded, seed, settings
 from backend.main import create_app
 
 DANA = "dana.whitfield@undercover.example"
@@ -67,7 +67,10 @@ def db_url(tmp_path: Path) -> str:
 @pytest.fixture
 def app(db_url: str, signing, monkeypatch):
     monkeypatch.setenv("VITE_SUPABASE_URL", signing["url"])
-    return create_app(db_url)
+    application = create_app(db_url)
+    if not is_seeded(application.state.engine):
+        seed(application.state.engine)
+    return application
 
 
 @pytest.fixture

@@ -1,9 +1,13 @@
 """The UnderCover backend."""
 
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from mangum import Mangum
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine, select
 
@@ -737,16 +741,55 @@ def post_start_claim(
     return _call(allow_claim, _db(request), run_id, body.claim_id)
 
 
+def _dashboard_dir() -> Path:
+    override = os.getenv("UNDERCOVER_DASHBOARD", "")
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parents[1] / "dashboard" / "dist"
+
+
+def _not_found() -> JSONResponse:
+    return JSONResponse({"detail": "Not Found"}, status_code=404)
+
+
+def _dashboard_file(full_path: str) -> FileResponse | JSONResponse:
+    """Serve a built file, or the dashboard page for any other non-API path."""
+    if full_path == "api" or full_path.startswith("api/"):
+        return _not_found()
+    folder = _dashboard_dir().resolve()
+    index = folder / "index.html"
+    if not index.is_file():
+        return _not_found()
+    if full_path:
+        candidate = (folder / full_path).resolve()
+        if candidate.is_file() and candidate.is_relative_to(folder):
+            return FileResponse(candidate)
+    return FileResponse(index)
+
+
+@asynccontextmanager
+async def _lifespan(application: FastAPI):
+    """Seed an empty database when a server starts. Importing the app does not."""
+    if not is_seeded(application.state.engine):
+        seed(application.state.engine)
+    yield
+
+
 def create_app(url: str | None = None) -> FastAPI:
-    """Build the API, seeding the database when it is empty."""
+    """Build the API. A running server seeds the database when it is empty."""
     engine = make_engine(url or database_url())
-    if not is_seeded(engine):
-        seed(engine)
-    application = FastAPI(title="UnderCover")
+    application = FastAPI(title="UnderCover", lifespan=_lifespan)
     application.state.engine = engine
     application.state.jwks = jwks_client(supabase_url())
     application.state.openrouter_origin = openrouter_origin()
     application.include_router(router)
+    application.add_api_route(
+        "/{full_path:path}",
+        _dashboard_file,
+        methods=["GET"],
+        response_model=None,
+        include_in_schema=False,
+    )
 
     @application.middleware("http")
     async def guard(request: Request, call_next):
@@ -760,3 +803,4 @@ def create_app(url: str | None = None) -> FastAPI:
 
 
 app = create_app()
+handler = Mangum(app, lifespan="off")

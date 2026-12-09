@@ -154,14 +154,14 @@ The Gateway document contains only the claim agent's eight operations. A payment
 
 The same app serves the built dashboard, answers through a Lambda handler, and keeps today's server for the laptop. The package is measured. AWS is not called.
 
-- [ ] `npm run build` writes `dashboard/dist` and prints no warning. A build with `.env` moved aside and `VITE_SUPABASE_URL` set in the environment still finishes, and it does not warn that the variables are missing.
-- [ ] With a stand-in `dashboard/dist`, a test gets `index.html` for `/` and for `/claims/CLM-1001`, gets a built file at its own path, and gets a JSON 404 for an unknown `/api/` path. With the folder absent, `/` is not the dashboard and `GET /api/health` still returns `{"status": "ok"}`.
-- [ ] A test calls `backend.main.handler` with a Function URL payload for `GET /api/health` and the body says ok. The same handler, with a stand-in dashboard build, returns `index.html` for `/` and for a dashboard path. The app module can be imported without seeding.
-- [ ] A test with `AWS_LAMBDA_FUNCTION_NAME` set and a Postgres URL finds a `NullPool` and `prepare_threshold=None`, and still sets the search path to `undercover`. It does not open a connection. A SQLite engine with the variable unset is unchanged.
-- [ ] `npm run check` includes the server-group import, and that import passes. The project's `.venv` still has the full environment afterwards.
-- [ ] The deployment package, built in a temporary folder with Linux packages for Python 3.12, is under 50 MB zipped. Its size is reported here and in `docs/STATUS.md`.
-- [ ] `docs/TECH_STACK.md` has the Deployment section. `docs/PROCESS.md` mentions the server-group import inside `npm run check`. `docs/STATUS.md` says how to build the dashboard and how the backend serves it.
-- [ ] `npm run check` passes with `.env` moved out of the way, then moved back.
+- [x] `npm run build` writes `dashboard/dist` and prints no warning. A build with `.env` moved aside and `VITE_SUPABASE_URL` set in the environment still finishes, and it does not warn that the variables are missing.
+- [x] With a stand-in `dashboard/dist`, a test gets `index.html` for `/` and for `/claims/CLM-1001`, gets a built file at its own path, and gets a JSON 404 for an unknown `/api/` path. With the folder absent, `/` is not the dashboard and `GET /api/health` still returns `{"status": "ok"}`.
+- [x] A test calls `backend.main.handler` with a Function URL payload for `GET /api/health` and the body says ok. The same handler, with a stand-in dashboard build, returns `index.html` for `/` and for a dashboard path. The app module can be imported without seeding.
+- [x] A test with `AWS_LAMBDA_FUNCTION_NAME` set and a Postgres URL finds a `NullPool` and `prepare_threshold=None`, and still sets the search path to `undercover`. It does not open a connection. A SQLite engine with the variable unset is unchanged.
+- [x] `npm run check` includes the server-group import, and that import passes. The project's `.venv` still has the full environment afterwards.
+- [x] The deployment package, built in a temporary folder with Linux packages for Python 3.12, is under 50 MB zipped. Its size is reported here and in `docs/STATUS.md`. The package is 20.2 MB.
+- [x] `docs/TECH_STACK.md` has the Deployment section. `docs/PROCESS.md` mentions the server-group import inside `npm run check`. `docs/STATUS.md` says how to build the dashboard and how the backend serves it.
+- [x] `npm run check` passes with `.env` moved out of the way, then moved back.
 
 ## Live checks
 

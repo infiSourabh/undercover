@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 
 from backend import db
@@ -16,7 +17,7 @@ from backend.db import (
     handler_decisions,
     handlers,
     held_claims,
-    make_engine,
+    is_seeded,
     plans,
     policies,
     seed,
@@ -142,9 +143,11 @@ def test_clm_1001_joins(engine):
     assert json.loads(json.dumps(claim)) == claim
 
 
-def test_create_app_seeds_when_empty(db_url):
-    create_app(db_url)
-    assert waiting_count(make_engine(db_url)) == 26
+def test_a_running_app_seeds_when_empty(db_url):
+    application = create_app(db_url)
+    assert not is_seeded(application.state.engine)
+    with TestClient(application):
+        assert waiting_count(application.state.engine) == 26
 
 
 def test_reseed_resets_and_forgets_threads(engine, client):
@@ -177,3 +180,21 @@ def test_postgres_engine_settings(monkeypatch):
     assert captured["pool_size"] == 4
     assert captured["max_overflow"] == 0
     assert captured["connect_args"] == {"options": "-c search_path=undercover"}
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "undercover")
+    captured.clear()
+    db.make_engine("postgresql://user:pw@host:6543/postgres")
+    assert captured["poolclass"].__name__ == "NullPool"
+    assert captured["connect_args"]["prepare_threshold"] is None
+    assert captured["connect_args"]["options"] == "-c search_path=undercover"
+    assert "pool_size" not in captured
+    sqlite: dict = {}
+
+    def fake_sqlite(url, **kwargs):
+        sqlite["url"] = url
+        sqlite.update(kwargs)
+
+    monkeypatch.setattr(db, "create_engine", fake_sqlite)
+    db.make_engine("sqlite:///local.sqlite")
+    assert sqlite["url"] == "sqlite:///local.sqlite"
+    assert "poolclass" not in sqlite
+    assert "prepare_threshold" not in sqlite
