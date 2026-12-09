@@ -2,7 +2,7 @@
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine, select
@@ -16,9 +16,10 @@ from backend.actions import (
     set_status,
     sign_off,
     start_claim,
+    usd,
 )
 from backend.actions import decide as store_decide
-from backend.agent_service import ask_agent, notify_agent, request_run
+from backend.agent_service import ask_agent, request_run
 from backend.auth import (
     guard_request,
     jwks_client,
@@ -62,12 +63,14 @@ from backend.runs import (
 from backend.settings import read_settings, save_settings
 from backend.store import (
     approval_limit,
+    claim_history,
     get_policy,
     get_policy_wording,
     instructions,
     list_claims,
     list_handlers,
     list_section_headings,
+    search_documents,
 )
 from backend.store import get_claim as load_claim
 from backend.store import read_section as load_section
@@ -75,6 +78,17 @@ from backend.usage import record_time, record_usage
 from backend.versions import get_configuration, list_configurations
 
 router = APIRouter()
+
+AGENT_OPERATIONS = (
+    "get_claim",
+    "get_policy",
+    "get_claim_history",
+    "search_documents",
+    "read_section",
+    "calculate_payout",
+    "record_decision",
+    "pay_claim",
+)
 
 
 class DecisionBody(BaseModel):
@@ -254,6 +268,26 @@ def _call(fn, *args):
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
+@router.get("/api/agent/openapi.json", operation_id="agent_openapi")
+def agent_openapi(request: Request) -> dict[str, Any]:
+    """The claim agent's operations, for the Gateway."""
+    spec = request.app.openapi()
+    paths: dict[str, Any] = {}
+    for path, item in spec["paths"].items():
+        kept = {
+            method: operation
+            for method, operation in item.items()
+            if isinstance(operation, dict)
+            and operation.get("operationId") in AGENT_OPERATIONS
+        }
+        if kept:
+            paths[path] = kept
+    document = {"openapi": spec["openapi"], "info": spec["info"], "paths": paths}
+    if "components" in spec:
+        document["components"] = spec["components"]
+    return document
+
+
 @router.get("/api/health", operation_id="health")
 def health() -> dict[str, str]:
     """Check that the backend is running."""
@@ -294,26 +328,47 @@ def post_activity(
     return _call(record_activity, path, claim_id, body.message)
 
 
-@router.post("/api/claims/{claim_id}/decision", operation_id="decide_claim")
-def decide_claim(claim_id: str, body: DecisionBody, request: Request) -> dict[str, Any]:
+@router.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
+def record_claim_decision(
+    claim_id: str, body: DecisionBody, request: Request
+) -> dict[str, Any]:
     """Record the agent's decision on a claim."""
     return _call(store_decide, _db(request), claim_id, body.model_dump())
 
 
+@router.get("/api/claims/{claim_id}/history", operation_id="get_claim_history")
+def get_claim_history(claim_id: str, request: Request) -> list[dict[str, Any]]:
+    """Return the customer's earlier claims."""
+    history = claim_history(_db(request), claim_id)
+    if history is None:
+        raise HTTPException(status_code=404, detail=f"Claim {claim_id} not found.")
+    return history
+
+
+@router.get("/api/policies/{policy_id}", operation_id="get_policy")
+def read_policy(policy_id: str, request: Request) -> dict[str, Any]:
+    """Return one policy with its plan, limits and add-ons."""
+    policy = get_policy(_db(request), policy_id)
+    if policy is None:
+        raise HTTPException(status_code=404, detail=f"Policy {policy_id} not found.")
+    return policy
+
+
 @router.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
-def sign_off_claim(
-    claim_id: str, request: Request, tasks: BackgroundTasks
-) -> dict[str, Any]:
-    """Record the signed-in handler's sign-off, then ask the agent to pay."""
+def sign_off_claim(claim_id: str, request: Request) -> dict[str, Any]:
+    """Record the signed-in handler's sign-off and pay the approved payout."""
     handler = require_senior(request)
-    claim = _call(sign_off, _db(request), claim_id, handler["handler_id"])
-    tasks.add_task(notify_agent, claim_id)
-    return claim
+    return _call(sign_off, _db(request), claim_id, handler["handler_id"])
 
 
 @router.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")
 def pay_claim(claim_id: str, body: PaymentBody, request: Request) -> dict[str, Any]:
     """Pay an approved claim when the payout rule allows it."""
+    limit = approval_limit(_db(request))
+    if round(body.amount, 2) > limit:
+        raise HTTPException(
+            status_code=403, detail=f"The approval limit is {usd(limit)}."
+        )
     return _call(pay, _db(request), claim_id, body.amount)
 
 
@@ -429,7 +484,7 @@ def post_release(claim_id: str, body: ReleaseBody, request: Request) -> dict[str
     return _call(release_claim, _db(request), claim_id, body.result)
 
 
-@router.post("/api/payouts", operation_id="work_out_payout")
+@router.post("/api/payouts", operation_id="calculate_payout")
 def post_payout(body: PayoutBody, request: Request) -> dict[str, Any]:
     """Work out the payout on an approved claim with UnderCover's payout rules."""
     path = _db(request)
@@ -443,6 +498,12 @@ def post_payout(body: PayoutBody, request: Request) -> dict[str, Any]:
             policy, approval_limit(path), body.benefit, body.lines, body.paid_by_others
         )
     )
+
+
+@router.get("/api/documents/search", operation_id="search_documents")
+def find_sections(query: str, request: Request) -> list[dict[str, str]]:
+    """Find sections of the wording and the manual that match a query."""
+    return search_documents(_db(request), query)
 
 
 @router.get("/api/documents/{name}/sections", operation_id="list_sections")
@@ -586,7 +647,7 @@ def post_reject(round_id: str, body: RejectBody, request: Request) -> dict[str, 
     return {"status": "accepted"}
 
 
-@router.post("/api/rounds/{round_id}/decision", operation_id="record_decision")
+@router.post("/api/rounds/{round_id}/decision", operation_id="record_round_decision")
 def post_decision(
     round_id: str, body: RoundDecisionBody, request: Request
 ) -> dict[str, Any]:

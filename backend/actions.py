@@ -196,7 +196,7 @@ def pay(engine: Engine, claim_id: str, amount: float) -> dict[str, Any]:
 
 
 def sign_off(engine: Engine, claim_id: str, handler_id: str) -> dict[str, Any]:
-    """Record a handler's sign-off on an over-limit approval."""
+    """Record a handler's sign-off and pay the approved payout."""
     with engine.begin() as conn:
         claim = _claim_row(conn, claim_id)
         if claim.source_claim_id is not None:
@@ -213,15 +213,29 @@ def sign_off(engine: Engine, claim_id: str, handler_id: str) -> dict[str, Any]:
             handler,
             _bound(decision),
         )
-        if error:
-            raise StoreError(409, error)
+        if error or decision is None:
+            raise StoreError(
+                409, error or "Sign-off needs an approved payout over the limit."
+            )
+        payout = float(decision.payout)
+        signed_at = now()
         conn.execute(
             insert(sign_offs).values(
-                claim_id=claim_id, handler_id=handler_id, signed_off_at=now()
+                claim_id=claim_id, handler_id=handler_id, signed_off_at=signed_at
             )
         )
-        _set_status(conn, claim_id, "in_progress")
+        conn.execute(
+            insert(payments).values(
+                claim_id=claim_id,
+                amount=payout,
+                paid_at=signed_at,
+                signed_off_by=handler_id,
+                signed_off_at=signed_at,
+            )
+        )
+        _set_status(conn, claim_id, "decided")
         _append(conn, claim_id, f"{handler.name} signed off.")
+        _append(conn, claim_id, f"Paid {usd(payout)}.")
     return _saved_claim(engine, claim_id)
 
 

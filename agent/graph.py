@@ -305,7 +305,7 @@ def build_graph(
     builder.add_conditional_edges(
         "record", after_record, ["agent", "sign_off", "pay", END]
     )
-    builder.add_edge("sign_off", "pay")
+    builder.add_edge("sign_off", END)
     builder.add_edge("pay", END)
     return builder.compile(checkpointer=saver)
 

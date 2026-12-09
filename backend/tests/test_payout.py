@@ -83,7 +83,7 @@ def test_unknown_policy_and_missing_field(client):
 
 def test_payout_route_is_required(client):
     operation = client.get("/openapi.json").json()["paths"]["/api/payouts"]["post"]
-    assert operation["operationId"] == "work_out_payout"
+    assert operation["operationId"] == "calculate_payout"
     schemas = client.get("/openapi.json").json()["components"]["schemas"]
     assert set(schemas["PayoutBody"]["required"]) == {
         "policy_id",

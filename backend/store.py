@@ -122,6 +122,25 @@ def list_section_headings(engine: Engine, name: str) -> list[str] | None:
     return [heading for heading, _text in _sections(_document(engine, name))]
 
 
+def search_documents(engine: Engine, query: str) -> list[dict[str, str]]:
+    """Return sections whose heading or text contains the query."""
+    folded = query.casefold()
+    found: list[dict[str, str]] = []
+    for name in ("wording", "manual"):
+        for heading, text in _sections(_document(engine, name)):
+            if folded in heading.casefold() or folded in text.casefold():
+                found.append({"name": name, "heading": heading, "text": text})
+    return found
+
+
+def claim_history(engine: Engine, claim_id: str) -> list[dict[str, Any]] | None:
+    """Return the customer's earlier claims for this claim."""
+    claim = get_claim(engine, claim_id)
+    if claim is None:
+        return None
+    return list(claim["previous_claims"])
+
+
 def read_section(engine: Engine, name: str, heading: str) -> str | None:
     """Return one section of the wording or the manual."""
     if name not in {"wording", "manual"}:

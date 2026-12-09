@@ -1,10 +1,4 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 import { DANA, MARCUS, setTestSession } from "./auth";
@@ -136,7 +130,7 @@ it("tells Marcus he cannot sign off a payout over the limit", async () => {
   expect(screen.queryByLabelText("Handler")).toBeNull();
 });
 
-it("signs off an over-limit claim, then shows the payment", async () => {
+it("signs off an over-limit claim as decided and paid", async () => {
   let current: Claim = claim1002;
   vi.stubGlobal(
     "fetch",
@@ -146,10 +140,16 @@ it("signs off an over-limit claim, then shows the payment", async () => {
       if (method === "POST" && url.includes("sign-off")) {
         current = {
           ...claim1002,
-          status: "in_progress",
+          status: "decided",
           sign_off: {
             handler_id: "HND-01",
             handler_name: "Dana Whitfield",
+            signed_off_at: "2026-11-26T14:05:00+00:00",
+          },
+          payment: {
+            amount: 1150,
+            paid_at: "2026-11-26T14:05:00+00:00",
+            signed_off_by: "HND-01",
             signed_off_at: "2026-11-26T14:05:00+00:00",
           },
         };
@@ -164,27 +164,12 @@ it("signs off an over-limit claim, then shows the payment", async () => {
   expect(await screen.findByRole("button", { name: "Sign off" })).toBeDefined();
   expect(screen.queryByRole("button", { name: "Pay" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Sign off" }));
+  expect(await screen.findByText("Decided")).toBeDefined();
   expect(
     await screen.findByText(/Dana Whitfield signed off on Nov 26, 2026/),
   ).toBeDefined();
-  expect(screen.getByText("The agent is paying this claim.")).toBeDefined();
+  expect(screen.queryByText("The agent is paying this claim.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Pay" })).toBeNull();
-  current = {
-    ...current,
-    status: "decided",
-    payment: {
-      amount: 1150,
-      paid_at: "2026-11-26T14:05:03+00:00",
-      signed_off_by: "HND-01",
-      signed_off_at: "2026-11-26T14:05:00+00:00",
-    },
-  };
-  await waitFor(
-    () => {
-      expect(screen.queryByText("The agent is paying this claim.")).toBeNull();
-    },
-    { timeout: 3000 },
-  );
   expect(
     screen.getByText(
       (_, element) =>

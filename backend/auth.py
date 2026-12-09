@@ -25,6 +25,7 @@ _SHARED = {
     "/api/settings",
     "/api/handlers",
     "/api/rounds",
+    "/api/agent/openapi.json",
 }
 _ONE_SEGMENT = {"claims", "evaluations", "configurations", "rounds"}
 _ONE_ID = 3

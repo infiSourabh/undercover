@@ -140,15 +140,15 @@ The screen node sits in front of the claim model. Seeding puts `CLM-1901` in the
 
 The Gateway document contains only the claim agent's eight operations. A payment over the limit is refused before the claim is read. The sign-off pays the claim, and the agent does not pay it again.
 
-- [ ] `GET /api/agent/openapi.json` with the key, and the same call with Dana's token, returns a document whose operation ids are exactly `get_claim`, `get_policy`, `get_claim_history`, `search_documents`, `read_section`, `calculate_payout`, `record_decision` and `pay_claim`. There is no `servers` entry. No operation has a parameter named `X-API-Key` or `api_key`. `pay_claim`'s body field is `amount`. Each operation's description is the route's one-line docstring.
-- [ ] The same path with neither the key nor a token is 401.
-- [ ] `GET /api/policies/POL-2001` returns Maya Patel's Premium policy. `GET /api/claims/CLM-1001/history` returns the earlier claim `CLM-0412`. `GET /api/documents/search` with a query that matches a heading returns that heading, and a query with no match returns an empty list. The query is required.
-- [ ] `POST /api/claims/CLM-9999/payment` with an amount over the current approval limit is 403, the detail names the limit, and no claim row is required. The same amount on `CLM-1001` before any decision is the same 403. An amount of 1000 is not refused for being over the limit.
-- [ ] Signing off `CLM-1002` as Dana records one payment of 1150, sets the claim decided, and does not call the agent's service. A second sign-off is refused, and there is still one payment.
-- [ ] The graph test that approves `CLM-1002`, signs off, and resumes makes no payment call on the resume. The claim is already paid once. An under-limit approval still pays through `pay`.
-- [ ] The claim page no longer says the agent is paying. Its Vitest covers a signed-off claim as decided and paid. The end-to-end sign-off signs off as Dana, sees Decided and `$1,150.00`, and the stand-in on port 8003 has no resume call for that claim.
-- [ ] `docs/SPEC.md` says a payout over the limit is paid by the handler's sign-off, the claim is decided at that moment, and the agent does not pay it. The payment route refuses any amount over the limit.
-- [ ] `uv run pytest -q` passes, and `npm run check` passes.
+- [x] `GET /api/agent/openapi.json` with the key, and the same call with Dana's token, returns a document whose operation ids are exactly `get_claim`, `get_policy`, `get_claim_history`, `search_documents`, `read_section`, `calculate_payout`, `record_decision` and `pay_claim`. There is no `servers` entry. No operation has a parameter named `X-API-Key` or `api_key`. `pay_claim`'s body field is `amount`. Each operation's description is the route's one-line docstring.
+- [x] The same path with neither the key nor a token is 401.
+- [x] `GET /api/policies/POL-2001` returns Maya Patel's Premium policy. `GET /api/claims/CLM-1001/history` returns the earlier claim `CLM-0412`. `GET /api/documents/search` with a query that matches a heading returns that heading, and a query with no match returns an empty list. The query is required.
+- [x] `POST /api/claims/CLM-9999/payment` with an amount over the current approval limit is 403, the detail names the limit, and no claim row is required. The same amount on `CLM-1001` before any decision is the same 403. An amount of 1000 is not refused for being over the limit.
+- [x] Signing off `CLM-1002` as Dana records one payment of 1150, sets the claim decided, and does not call the agent's service. A second sign-off is refused, and there is still one payment.
+- [x] The graph test that approves `CLM-1002`, signs off, and resumes makes no payment call on the resume. The claim is already paid once. An under-limit approval still pays through `pay`.
+- [x] The claim page no longer says the agent is paying. Its Vitest covers a signed-off claim as decided and paid. The end-to-end sign-off signs off as Dana, sees Decided and `$1,150.00`, and the stand-in on port 8003 has no resume call for that claim.
+- [x] `docs/SPEC.md` says a payout over the limit is paid by the handler's sign-off, the claim is decided at that moment, and the agent does not pay it. The payment route refuses any amount over the limit.
+- [x] `uv run pytest -q` passes, and `npm run check` passes.
 
 ## Phase 4: Ready for Lambda
 

@@ -92,7 +92,7 @@ test("an under-limit approval paid by the agent shows decided", async ({
   await expect(page.getByText(/^Paid \$420\.00 on /)).toBeVisible();
 });
 
-test("a sign-off on the dashboard reaches the agent's service", async ({
+test("a sign-off pays the claim without calling the agent", async ({
   page,
   request,
 }) => {
@@ -100,26 +100,12 @@ test("a sign-off on the dashboard reaches the agent's service", async ({
   await page.goto("/claims/CLM-1002");
   await expect(page.getByRole("button", { name: "Pay" })).toHaveCount(0);
   await page.getByRole("button", { name: "Sign off" }).click();
-  await expect(page.getByText("In progress").first()).toBeVisible();
-  await expect(page.getByText(/Dana Whitfield signed off on /)).toBeVisible();
-  await expect
-    .poll(
-      async () => {
-        const response = await request.get("http://127.0.0.1:8003/calls");
-        return (await response.json()) as { path: string }[];
-      },
-      { timeout: 5000 },
-    )
-    .toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ path: "/claims/CLM-1002/resume" }),
-      ]),
-    );
-
-  await agentPost(request, "/api/claims/CLM-1002/payment", { amount: 1150 });
   await expect(page.getByText("Decided")).toBeVisible();
   await expect(page.getByText(/^Paid \$1,150\.00 on /)).toBeVisible();
   await expect(page.getByText(/Dana Whitfield signed off on /)).toBeVisible();
+  const response = await request.get("http://127.0.0.1:8003/calls");
+  const calls = (await response.json()) as { path: string }[];
+  expect(calls.some((call) => call.path.includes("resume"))).toBe(false);
 });
 
 test("a claim shows the section the agent read", async ({ page, request }) => {

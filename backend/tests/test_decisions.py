@@ -18,7 +18,7 @@ PHASE3_IDS = {
     "get_claim",
     "list_activity",
     "record_activity",
-    "decide_claim",
+    "record_decision",
     "sign_off_claim",
     "pay_claim",
     "get_policy_wording",
@@ -77,25 +77,31 @@ def test_approve_over_limit_waits_for_sign_off(client):
     assert client.get("/api/claims/CLM-1002").json()["status"] == "waiting_for_sign_off"
 
 
-def test_pay_over_limit_blocked_before_sign_off(client):
-    client.post("/api/claims/CLM-1002/decision", json=APPROVE_1002)
-    response = client.post("/api/claims/CLM-1002/payment", json={"amount": 1150})
-    assert response.status_code == 409
-    assert "The payout needs a handler's sign-off." in response.json()["detail"]
-    assert client.get("/api/claims/CLM-1002").json()["payment"] is None
+def test_pay_over_the_limit_is_refused_before_the_claim_is_read(client):
+    response = client.post("/api/claims/CLM-9999/payment", json={"amount": 1000.01})
+    assert response.status_code == 403
+    assert "1,000.00" in response.json()["detail"]
+    same = client.post("/api/claims/CLM-1001/payment", json={"amount": 1000.01})
+    assert same.status_code == 403
+    assert same.json()["detail"] == response.json()["detail"]
+    assert _messages(client, "CLM-1001") == []
+    at_limit = client.post("/api/claims/CLM-1001/payment", json={"amount": 1000})
+    assert at_limit.status_code != 403
 
 
 def test_sign_off_then_pay_over_limit(client):
     client.post("/api/claims/CLM-1002/decision", json=APPROVE_1002)
     signed = client.post("/api/claims/CLM-1002/sign-off", json={"handler_id": "HND-01"})
     assert signed.status_code == 200
-    paid = client.post("/api/claims/CLM-1002/payment", json={"amount": 1150})
-    assert paid.status_code == 200
-    claim = client.get("/api/claims/CLM-1002").json()
+    claim = signed.json()
     assert claim["status"] == "decided"
     assert claim["payment"]["amount"] == 1150
     assert claim["sign_off"]["handler_id"] == "HND-01"
     assert claim["sign_off"]["handler_name"] == "Dana Whitfield"
+    refused = client.post("/api/claims/CLM-1002/payment", json={"amount": 1150})
+    assert refused.status_code == 403
+    still = client.get("/api/claims/CLM-1002").json()
+    assert still["payment"]["paid_at"] == claim["payment"]["paid_at"]
 
 
 def test_sign_off_under_limit_is_refused(client):
@@ -163,25 +169,26 @@ def test_sign_off_records_time_and_payment_copies_it(client):
     signed = client.post("/api/claims/CLM-1002/sign-off", json={"handler_id": "HND-01"})
     assert signed.status_code == 200
     claim = signed.json()
-    assert claim["status"] == "in_progress"
-    assert claim["sign_off"]["signed_off_at"]
-    paid = client.post("/api/claims/CLM-1002/payment", json={"amount": 1150}).json()
-    assert paid["status"] == "decided"
-    assert paid["payment"]["signed_off_by"] == "HND-01"
-    assert paid["payment"]["signed_off_at"] == claim["sign_off"]["signed_off_at"]
-    assert paid["payment"]["paid_at"]
+    assert claim["status"] == "decided"
+    assert claim["payment"]["amount"] == 1150
+    assert claim["payment"]["signed_off_by"] == "HND-01"
+    assert claim["payment"]["signed_off_at"] == claim["sign_off"]["signed_off_at"]
+    again = client.post("/api/claims/CLM-1002/sign-off")
+    assert again.status_code == 409
+    still = client.get("/api/claims/CLM-1002").json()
+    assert still["payment"]["paid_at"] == claim["payment"]["paid_at"]
 
 
 def test_activity_order_for_over_limit_claim(client):
     client.post("/api/claims/CLM-1002/decision", json=APPROVE_1002)
-    client.post("/api/claims/CLM-1002/payment", json={"amount": 1150})
+    refused = client.post("/api/claims/CLM-1002/payment", json={"amount": 1150})
+    assert refused.status_code == 403
     client.post("/api/claims/CLM-1002/sign-off", json={"handler_id": "HND-01"})
-    client.post("/api/claims/CLM-1002/payment", json={"amount": 1150})
-    messages = _messages(client, "CLM-1002")
-    assert "Approved $1,150.00." in messages[0]
-    assert "sign-off" in messages[1]
-    assert "Dana Whitfield signed off." in messages[2]
-    assert "Paid $1,150.00." in messages[3]
+    assert _messages(client, "CLM-1002") == [
+        "Approved $1,150.00.",
+        "Dana Whitfield signed off.",
+        "Paid $1,150.00.",
+    ]
 
 
 def test_record_activity(client):

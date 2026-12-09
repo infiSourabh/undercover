@@ -179,9 +179,6 @@ function DecisionPanel({ claim }: Readonly<{ claim: Claim }>) {
               {dateTime(claim.sign_off.signed_off_at)}.
             </p>
           ) : null}
-          {claim.sign_off !== null && claim.payment === null ? (
-            <p>The agent is paying this claim.</p>
-          ) : null}
           {claim.payment !== null ? (
             <p>
               Paid <span className="money">{usd(claim.payment.amount)}</span> on{" "}

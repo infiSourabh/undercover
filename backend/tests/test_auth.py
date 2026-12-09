@@ -43,9 +43,8 @@ def test_dana_signs_off_and_the_payment_records_her(client):
     signed = client.post("/api/claims/CLM-1002/sign-off")
     assert signed.status_code == 200
     assert signed.json()["sign_off"]["handler_name"] == "Dana Whitfield"
-    paid = client.post("/api/claims/CLM-1002/payment", json={"amount": 1150})
-    assert paid.status_code == 200
-    assert paid.json()["payment"]["signed_off_by"] == "HND-01"
+    assert signed.json()["payment"]["amount"] == 1150
+    assert signed.json()["payment"]["signed_off_by"] == "HND-01"
 
 
 def test_dispatch_and_evaluation_need_a_handler(anon, client, monkeypatch):

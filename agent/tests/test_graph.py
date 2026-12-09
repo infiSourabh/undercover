@@ -53,7 +53,7 @@ def test_under_limit_decides_and_pays(backend, saver):
     assert messages.count("Paid $420.00.") == 1
 
 
-def test_over_limit_pauses_then_sign_off_pays_once(backend, saver):
+def test_over_limit_pauses_then_sign_off_pays_once(backend, saver, monkeypatch):
     model = stub(AIMessage(content="Approve 1150."), decision("approve", 1150))
     line, _ = graph.work("CLM-1002", model)
     assert line.endswith("waiting for a handler's sign-off")
@@ -69,9 +69,18 @@ def test_over_limit_pauses_then_sign_off_pays_once(backend, saver):
     signed = backend.post(
         "/api/claims/CLM-1002/sign-off", json={"handler_id": "HND-01"}
     )
-    assert signed.json()["status"] == "in_progress"
-    graph.work("CLM-1002", stub())
-    graph.work("CLM-1002", stub())
+    assert signed.json()["status"] == "decided"
+    assert signed.json()["payment"]["amount"] == 1150
+    calls = {"n": 0}
+    original = graph.pay
+
+    def counting(state):
+        calls["n"] += 1
+        return original(state)
+
+    monkeypatch.setattr(graph, "pay", counting)
+    assert graph.resume(signed.json(), stub()) is True
+    assert calls["n"] == 0
     claim = backend.get("/api/claims/CLM-1002").json()
     assert claim["status"] == "decided"
     assert claim["thread_id"] == signed.json()["thread_id"]
@@ -191,8 +200,10 @@ def test_working_time_leaves_out_the_sign_off_wait(backend, saver, engine):
     paused = time_segments(engine, "CLM-1002")
     assert len(paused) == 1
     time.sleep(0.3)
-    backend.post("/api/claims/CLM-1002/sign-off", json={"handler_id": "HND-01"})
-    graph.work("CLM-1002", stub())
+    signed = backend.post(
+        "/api/claims/CLM-1002/sign-off", json={"handler_id": "HND-01"}
+    )
+    graph.resume(signed.json(), stub())
     resumed = time_segments(engine, "CLM-1002")
     assert len(resumed) == 2
     assert resumed[0] == paused[0]
