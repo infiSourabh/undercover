@@ -127,7 +127,7 @@ def _pool() -> ConnectionPool:
         os.environ["DATABASE_URL"],
         min_size=1,
         max_size=4,
-        timeout=None,  # pyright: ignore[reportArgumentType]
+        timeout=30,
         kwargs={
             "autocommit": True,
             "prepare_threshold": 0,

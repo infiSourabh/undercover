@@ -100,7 +100,7 @@ The model's document tools are the context layer's `search_documents` and `read_
 - [x] After a seed, the Premium deductible is 50, the wording body contains `3. Trip Delay` and no front matter, and the manual's stored version is `2026.2`. The seed's file list does not include `data/plans.json`, `data/policy_wording.md` or `data/claims_manual.md`.
 - [x] `GET /api/agent/openapi.json` lists exactly the six operations. `search_documents` and `read_section` are not among them.
 - [x] The claim agent's loaded instructions end with the wording and the manual from the documents table.
-- [ ] A direct-route test, with a stand-in context server, calls `lookup_term` and gets the glossary answer. With `npm run dev` running and no `UNDERCOVER_GATEWAY_URL`, the agent's context tools answer from `http://127.0.0.1:8006/mcp`.
+- [x] A direct-route test, with a stand-in context server, calls `lookup_term` and gets the glossary answer. With `npm run dev` running and no `UNDERCOVER_GATEWAY_URL`, the agent's context tools answer from `http://127.0.0.1:8006/mcp`.
 - [x] `uv run pytest -q` passes, and coverage of `context` stays at or above 80%.
 
 ## Phase 3: A complete decision record

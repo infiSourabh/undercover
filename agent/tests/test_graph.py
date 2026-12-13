@@ -267,7 +267,7 @@ def test_postgres_checkpointer_uses_the_schema(monkeypatch):
     assert first is not second
     assert first.pool is second.pool  # pyright: ignore[reportAttributeAccessIssue]
     assert seen["max_size"] == 4
-    assert seen["timeout"] is None
+    assert seen["timeout"] == 30
     assert seen["kwargs"]["options"] == "-c search_path=undercover"
     assert seen["kwargs"]["prepare_threshold"] == 0
     assert seen["sql"] == "CREATE SCHEMA IF NOT EXISTS undercover"

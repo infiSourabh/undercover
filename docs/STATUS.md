@@ -19,4 +19,4 @@ Decisions follow the policy wording and the claims manual. The wording wins if t
 
 ## Still to check live
 
-The build passes `npm run check`. On Supabase, a live run decided and paid two claims before OpenRouter's free daily limit stopped it. The live sign-off on the dashboard, the kill-and-carry-on run and the Langfuse sessions before and after a sign-off are still to be checked with model quota; see the end of `docs/PLAN_DURABLE.md`.
+The context layer is in the product. `npm run check` passed. After a seed, `uv run -m agent CLM-1005` decided and paid \$243.00 (GPT-6 Luna, manual 2026.2). CLM-1006, a dispatch at N=25, a tiny evaluation and the claim-page walkthrough as Dana were not run. The live sign-off, the kill-and-carry-on run and the Langfuse sessions before and after a sign-off are still to be checked; see the end of `docs/PLAN_DURABLE.md`.

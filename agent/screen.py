@@ -53,6 +53,7 @@ def checker() -> ChatOpenAI:
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
         timeout=120,
+        max_completion_tokens=4096,
         **settings,
     )
 
