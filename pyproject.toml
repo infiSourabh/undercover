@@ -63,6 +63,8 @@ server = [
 include = ["backend/**/*.py", "agent/**/*.py", "context/**/*.py"]
 extend-exclude = ["community_contributions"]
 
+extend-exclude = ["community_contributions"]
+
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "SIM", "UP", "PL", "S", "PT", "FAST", "C90", "PLR1702"]
 preview = true
