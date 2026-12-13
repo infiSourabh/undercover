@@ -1,7 +1,7 @@
 from langchain_core.messages import AIMessage
 
 from agent import graph
-from agent.tests.conftest import decision, stub
+from agent.tests.conftest import calculation, decision, stub
 
 EVALUATION = {
     "kind": "evaluation",
@@ -16,10 +16,17 @@ EVALUATION = {
 def test_a_copy_held_for_sign_off_counts_as_finished(backend, saver):
     run = backend.post("/api/runs", json=EVALUATION).json()
     copy_id = run["claim_ids"][0]
+    deductible = backend.get(f"/api/claims/{copy_id}").json()["policy"]["limits"][
+        "deductible"
+    ]
     graph.work_claim(
         copy_id,
         run["run_id"],
-        stub(AIMessage(content="Approve 1150."), decision("approve", 1150)),
+        stub(
+            calculation(1150, deductible),
+            AIMessage(content="Approve 1150."),
+            decision("approve", 1150),
+        ),
     )
     claim = backend.get(f"/api/claims/{copy_id}").json()
     assert claim["status"] == "waiting_for_sign_off"

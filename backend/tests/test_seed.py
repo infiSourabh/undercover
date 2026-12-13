@@ -30,14 +30,14 @@ from backend.store import get_claim
 def test_seed_files_are_the_allowed_set():
     assert SEED_FILES == [
         "company.json",
-        "plans.json",
         "policies.json",
         "customers.json",
         "handlers.json",
         "claims.json",
-        "policy_wording.md",
-        "claims_manual.md",
     ]
+    assert "plans.json" not in SEED_FILES
+    assert "policy_wording.md" not in SEED_FILES
+    assert "claims_manual.md" not in SEED_FILES
     assert EVAL_FILES == [
         "evals/decisions.json",
         "evals/held_out_claims.json",
@@ -73,6 +73,12 @@ def test_seed_loads_the_queue(engine):
         wording = conn.execute(
             select(documents.c.body).where(documents.c.name == "wording")
         ).scalar_one()
+        manual_version = conn.execute(
+            select(documents.c.version).where(documents.c.name == "manual")
+        ).scalar_one()
+        premium = conn.execute(
+            select(plans.c.deductible).where(plans.c.plan == "premium")
+        ).scalar_one()
     assert claim_ids == [f"CLM-{n}" for n in range(1001, 1026)] + ["CLM-1901"]
     assert len(claim_policies) == 26
     assert claim_policies <= policy_ids
@@ -81,6 +87,9 @@ def test_seed_loads_the_queue(engine):
     assert handler_count == 3
     assert limit == 1000
     assert "3. Trip Delay" in wording
+    assert not wording.startswith("---")
+    assert manual_version == "2026.2"
+    assert premium == 50
     assert waiting_count(engine) == 26
 
 

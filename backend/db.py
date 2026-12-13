@@ -36,13 +36,10 @@ SCHEMA = "undercover"
 CHECKPOINT_TABLES = ["checkpoint_writes", "checkpoint_blobs", "checkpoints"]
 SEED_FILES = [
     "company.json",
-    "plans.json",
     "policies.json",
     "customers.json",
     "handlers.json",
     "claims.json",
-    "policy_wording.md",
-    "claims_manual.md",
 ]
 SECURITY_FILES = [
     "security/claims.json",
@@ -138,12 +135,14 @@ claims = Table(
     Column("attempts", Integer, nullable=False, default=0),
     Column("in_queue", Boolean, nullable=False, default=True),
     Column("source_claim_id", String),
+    Column("hold_reason", Text),
 )
 documents = Table(
     "documents",
     metadata,
     Column("name", String, primary_key=True),
     Column("body", Text, nullable=False),
+    Column("version", Text, nullable=False),
 )
 decisions = Table(
     "decisions",
@@ -154,6 +153,19 @@ decisions = Table(
     Column("explanation", Text, nullable=False),
     Column("policy_section", Text, nullable=False),
     Column("approval_limit", Float, nullable=False),
+    Column("calculation", Text),
+    Column("decided_by", Text),
+    Column("decided_at", Text),
+    Column("manual_version", Text),
+)
+calculations = Table(
+    "calculations",
+    metadata,
+    Column("claim_id", String, primary_key=True),
+    Column("attempt", Integer, primary_key=True),
+    Column("lines", Text, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("calculation", Text, nullable=False),
 )
 sign_offs = Table(
     "sign_offs",
@@ -177,6 +189,8 @@ activity = Table(
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("claim_id", String, nullable=False),
     Column("message", Text, nullable=False),
+    Column("kind", Text),
+    Column("detail", Text),
 )
 runs = Table(
     "runs",
@@ -409,8 +423,12 @@ def _load_json(name: str) -> Any:
 
 
 def _seed_rows() -> dict[Table, list[dict[str, Any]]]:
+    from context.library import document_body, plans_for_seed  # noqa: PLC0415
+
     company_file = _load_json("company.json")
-    plans_file = _load_json("plans.json")
+    plans_file = plans_for_seed()
+    wording, wording_version = document_body("policy_wording")
+    manual, manual_version = document_body("claims_manual")
     return {
         company: [
             {
@@ -453,14 +471,8 @@ def _seed_rows() -> dict[Table, list[dict[str, Any]]]:
         handler_decisions: _handler_rows("queue", QUEUE_DECISIONS)
         + _handler_rows("held_out", HELD_DECISIONS),
         documents: [
-            {
-                "name": "wording",
-                "body": (DATA_DIR / "policy_wording.md").read_text(encoding="utf-8"),
-            },
-            {
-                "name": "manual",
-                "body": (DATA_DIR / "claims_manual.md").read_text(encoding="utf-8"),
-            },
+            {"name": "wording", "body": wording, "version": wording_version},
+            {"name": "manual", "body": manual, "version": manual_version},
         ],
         configurations: [_configuration_row()],
         recipes: [_recipe_row()],

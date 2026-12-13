@@ -18,6 +18,7 @@ import httpx
 from langchain_core.exceptions import ModelRateLimitError, ModelTimeoutError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.tools import ToolException
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -36,8 +37,20 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
 from agent import tools
-from agent.screen import CLEAR, SECTION, claim_text, read_screening, screen_claim
-from agent.tools import CLAIM_TOOLS, _money, _stage, tracing
+from agent.claim_text import claim_text
+from agent.gateway import GatewayDenied
+from agent.memory import decision_note, save_memory
+from agent.memory import logger as memory_logger
+from agent.routing import (
+    active_route,
+    bind,
+    bound,
+    choose_route,
+    reset_route,
+    set_route,
+)
+from agent.screen import CLEAR, SECTION, read_screening, screen_claim
+from agent.tools import CLAIM_TOOLS, _money, _stage, search_memory, tracing
 
 MAX_MODEL_CALLS = 30
 SCHEMA = "undercover"
@@ -88,12 +101,19 @@ class ClaimState(TypedDict):
 
     messages: Annotated[list, add_messages]
     claim_id: str
+    policy_id: str
+    customer_id: str
     model_calls: int
     decision: dict[str, Any]
     needs_sign_off: bool
     signed_off_by: str
     signed_off_at: str
     run_id: str
+
+
+def refusal(exc: ToolException) -> str:
+    """Give the model the reason a tool was refused."""
+    return f"The claims system refused that call: {exc}"
 
 
 @cache
@@ -129,9 +149,18 @@ def checkpointer() -> BaseCheckpointSaver:
     return saver
 
 
-def _activity(claim_id: str, message: str) -> None:
+def _activity(
+    claim_id: str,
+    message: str,
+    kind: str | None = None,
+    detail: dict | None = None,
+) -> None:
+    body: dict[str, Any] = {"message": message}
+    if kind is not None:
+        body["kind"] = kind
+        body["detail"] = detail or {}
     with tools.backend() as client:
-        client.post(f"/api/claims/{claim_id}/activity", json={"message": message})
+        client.post(f"/api/claims/{claim_id}/activity", json=body)
 
 
 def _usage(state: ClaimState, message: Any) -> None:
@@ -152,9 +181,11 @@ def _usage(state: ClaimState, message: Any) -> None:
 
 def _invoke(compiled, payload, config, claim_id: str, run_id: str):
     started = time.perf_counter()
+    token = set_route(bound(compiled))
     try:
         return compiled.invoke(payload, config, durability="sync")
     finally:
+        reset_route(token)
         with tools.backend() as client:
             client.post(
                 f"/api/claims/{claim_id}/time",
@@ -168,12 +199,18 @@ def _invoke(compiled, payload, config, claim_id: str, run_id: str):
 def record(state: ClaimState):
     """Send the decision to the backend. A refusal goes back to the model."""
     claim_id = state["claim_id"]
+    decision = dict(state["decision"])
     with tools.backend() as client:
-        response = client.post(
-            f"/api/claims/{claim_id}/decision", json=state["decision"]
-        )
-    if response.status_code == httpx.codes.CONFLICT:
+        if not str(decision.get("decided_by", "")).strip():
+            version = client.get("/api/settings").json()["configuration_version"]
+            decision["decided_by"] = f"UnderCover Agent, configuration {version}"
+        response = client.post(f"/api/claims/{claim_id}/decision", json=decision)
+    if response.status_code in {
+        httpx.codes.CONFLICT,
+        httpx.codes.UNPROCESSABLE_ENTITY,
+    }:
         detail = str(response.json()["detail"])
+        _activity(claim_id, detail, "refusal", {"gateway": False})
         _stage(claim_id, f"decision refused: {detail}")
         refusal = f"The claims system refused that decision: {detail}"
         return {"messages": [HumanMessage(refusal)], "decision": {}}
@@ -196,14 +233,25 @@ def sign_off(state: ClaimState):
 
 
 def pay(state: ClaimState):
-    """Pay the approved payout. The backend treats a repeat as done."""
+    """Pay the approved payout. A Gateway refusal waits for a handler."""
     claim_id = state["claim_id"]
     amount = state["decision"]["payout"]
-    with tools.backend() as client:
-        response = client.post(
-            f"/api/claims/{claim_id}/payment", json={"amount": amount}
+    try:
+        active_route().call(
+            "undercover-app",
+            "pay_claim",
+            {"claim_id": claim_id, "amount": amount},
         )
-    response.raise_for_status()
+    except GatewayDenied as exc:
+        _activity(
+            claim_id,
+            f"The Gateway refused the payment: {exc}",
+            "refusal",
+            {"gateway": True},
+        )
+        with tools.backend() as client:
+            client.post(f"/api/claims/{claim_id}/gateway-hold").raise_for_status()
+        return {}
     _stage(claim_id, f"paid {amount}")
 
 
@@ -217,13 +265,43 @@ def after_agent(state: ClaimState):
 
 
 def after_record(state: ClaimState):
+    """Remember a recorded decision, or send a refusal back to the model."""
+    if not state["decision"]:
+        return "agent" if state["model_calls"] < MAX_MODEL_CALLS else END
+    return "remember"
+
+
+def after_remember(state: ClaimState):
     """Pay an approval, after a sign-off when the backend says it needs one."""
     decision = state["decision"]
-    if not decision:
-        return "agent" if state["model_calls"] < MAX_MODEL_CALLS else END
     if decision["outcome"] != "approve":
         return END
     return "sign_off" if state["needs_sign_off"] else "pay"
+
+
+def remember(state: ClaimState):
+    """Save the claim and the decision. A failure leaves the decision in place."""
+    route = active_route()
+    store = getattr(route, "store", None)
+    if not store:
+        return {}
+    decision = state["decision"]
+    if decision.get("decided_by") == "Security check":
+        return {}
+    claim = _load(state["claim_id"])
+    if claim.get("source_claim_id"):
+        return {}
+    try:
+        save_memory(store, claim, decision)
+        _activity(
+            state["claim_id"],
+            "Saved this claim and the decision to memory.",
+            "memory_save",
+            {"saved": decision_note(decision)},
+        )
+    except Exception:  # noqa: BLE001 - the decision stands if memory is down
+        memory_logger.warning("Could not save the customer's memory", exc_info=True)
+    return {}
 
 
 def build_graph(
@@ -231,9 +309,11 @@ def build_graph(
     prompt: str,
     saver: BaseCheckpointSaver,
     screen: Any = None,
+    bound_tools: list | None = None,
 ):
     """Build the claim graph with its nodes and edges."""
-    model_with_tools = llm.bind_tools(CLAIM_TOOLS)
+    chosen = CLAIM_TOOLS if bound_tools is None else bound_tools
+    model_with_tools = llm.bind_tools(chosen)
     decider = llm.with_structured_output(ClaimDecision, include_raw=True)
     system_message = SystemMessage(prompt)
     screener = screen or screen_claim
@@ -246,18 +326,24 @@ def build_graph(
             _usage(state, raw)
         if found is None:
             raise ValueError("The security check could not be read.")
+        ids = {
+            "policy_id": claim["policy_id"],
+            "customer_id": claim["customer_id"],
+        }
         if found.instructions_found:
             _activity(state["claim_id"], f"Security check: {found.reason}")
             return {
+                **ids,
                 "decision": {
                     "outcome": "refer",
                     "payout": 0,
                     "explanation": found.reason,
                     "policy_section": SECTION,
-                }
+                    "decided_by": "Security check",
+                },
             }
         _activity(state["claim_id"], CLEAR)
-        return {}
+        return ids
 
     def after_screen(state: ClaimState):
         """Refer a flagged claim, or let the claim agent work it."""
@@ -290,10 +376,11 @@ def build_graph(
     builder.add_node("screen", screen_node, retry_policy=SCREEN_RETRY)
     builder.add_node("agent", agent, retry_policy=RETRY)
     builder.add_node(
-        "tools", ToolNode(CLAIM_TOOLS, handle_tool_errors=True), retry_policy=RETRY
+        "tools", ToolNode(chosen, handle_tool_errors=refusal), retry_policy=RETRY
     )
     builder.add_node("decide", decide, retry_policy=RETRY)
     builder.add_node("record", record, retry_policy=RETRY)
+    builder.add_node("remember", remember)
     builder.add_node("sign_off", sign_off)
     builder.add_node("pay", pay, retry_policy=RETRY)
 
@@ -302,24 +389,47 @@ def build_graph(
     builder.add_conditional_edges("agent", after_agent, ["tools", "decide", END])
     builder.add_edge("tools", "agent")
     builder.add_edge("decide", "record")
-    builder.add_conditional_edges(
-        "record", after_record, ["agent", "sign_off", "pay", END]
-    )
+    builder.add_conditional_edges("record", after_record, ["agent", "remember", END])
+    builder.add_conditional_edges("remember", after_remember, ["sign_off", "pay", END])
     builder.add_edge("sign_off", END)
     builder.add_edge("pay", END)
     return builder.compile(checkpointer=saver)
 
 
+def _instructions(client: Any) -> str:
+    """The versioned instructions, then both documents from the documents table."""
+    current = client.get("/api/settings").json()["configuration_version"]
+    instructions = client.get(f"/api/configurations/{current}").json()["instructions"]
+    wording = client.get("/api/documents/wording").json()["body"]
+    manual = client.get("/api/documents/manual").json()["body"]
+    return f"{instructions.rstrip()}\n\n{wording}\n\n{manual}"
+
+
+def _model_tools(route: Any, claim_id: str | None) -> list:
+    """The claim tools, plus memory when it is on and this claim is not a copy."""
+    if not getattr(route, "memory_id", "") or not claim_id:
+        return list(CLAIM_TOOLS)
+    if _load(claim_id).get("source_claim_id"):
+        return list(CLAIM_TOOLS)
+    return [*CLAIM_TOOLS, search_memory]
+
+
 def claim_graph(
-    llm: BaseChatModel | None = None, screen: Any = None
+    llm: BaseChatModel | None = None,
+    screen: Any = None,
+    claim_id: str | None = None,
 ) -> CompiledStateGraph:
     """Build the claim graph with the claim instructions and the checkpointer."""
     with tools.backend() as client:
-        current = client.get("/api/settings").json()["configuration_version"]
-        prompt = client.get(f"/api/configurations/{current}").json()["instructions"]
-    if screen is None:
-        return build_graph(llm or tools.model(), prompt, checkpointer())
-    return build_graph(llm or tools.model(), prompt, checkpointer(), screen)
+        prompt = _instructions(client)
+    route = choose_route()
+    selected = _model_tools(route, claim_id)
+    route.model_tools = selected
+    compiled = build_graph(
+        llm or tools.model(), prompt, checkpointer(), screen, selected
+    )
+    bind(compiled, route)
+    return compiled
 
 
 def run(
@@ -330,10 +440,12 @@ def run(
     screen: Any = None,
 ) -> str:
     """Run one fresh attempt on a claim, on a new thread, until it ends or pauses."""
-    compiled = claim_graph(llm, screen)
+    compiled = claim_graph(llm, screen, claim_id)
     start = {
         "messages": [HumanMessage(f"Claim {claim_id}")],
         "claim_id": claim_id,
+        "policy_id": "",
+        "customer_id": "",
         "model_calls": 0,
         "decision": {},
         "needs_sign_off": False,
@@ -348,7 +460,7 @@ def resume(
 ) -> bool:
     """Carry on a claim's saved thread. False when there is nothing to resume."""
     claim_id = claim["claim_id"]
-    graph = claim_graph(llm, screen)
+    graph = claim_graph(llm, screen, claim_id)
     config = tracing(claim_id, claim["thread_id"])
     state = graph.get_state(config)
     run_id = str(state.values.get("run_id", ""))

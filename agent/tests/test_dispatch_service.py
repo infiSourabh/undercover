@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from agent import dispatcher, service
+from agent.tests.approvals import approve
 from backend import agent_service
 from backend.db import runs
 from backend.runs import _saved_run
@@ -24,12 +25,14 @@ DECLINE = {
     "payout": 0,
     "explanation": "Outside the cover.",
     "policy_section": "9. General exclusions",
+    "decided_by": "UnderCover Agent, configuration 1",
 }
 REFER = {
     "outcome": "refer",
     "payout": 0,
     "explanation": "A handler should look at this.",
     "policy_section": "9. General exclusions",
+    "decided_by": "UnderCover Agent, configuration 1",
 }
 
 
@@ -167,11 +170,11 @@ def test_a_finished_dispatch_counts_what_happened(monkeypatch, backend):
                 ]
             },
         )
-        backend.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
+        approve(backend, "CLM-1001", APPROVE_1001)
         backend.post("/api/claims/CLM-1001/payment", json={"amount": 420})
         backend.post("/api/claims/CLM-1003/decision", json=DECLINE)
         backend.post("/api/claims/CLM-1004/decision", json=REFER)
-        backend.post("/api/claims/CLM-1002/decision", json=APPROVE_1002)
+        approve(backend, "CLM-1002", APPROVE_1002)
         backend.post("/api/claims/CLM-1005/start", json={"thread_id": "thread-5"})
         for claim_id, cost in (("CLM-1001", 0.1), ("CLM-1005", 0.2)):
             backend.post(

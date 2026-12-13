@@ -2,6 +2,7 @@ from sqlalchemy import update
 
 from backend.db import claims
 from backend.runs import failure_count
+from backend.tests.approvals import MAKER, approve
 from backend.tests.test_decisions import APPROVE_1001
 
 RUN_IDS = {
@@ -86,9 +87,10 @@ def test_release_counts_failures(client, engine):
 
 
 def test_second_decision_and_release_are_rejected(client):
-    client.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
+    approve(client, "CLM-1001", APPROVE_1001)
     again = client.post(
-        "/api/claims/CLM-1001/decision", json={**APPROVE_1001, "payout": 400}
+        "/api/claims/CLM-1001/decision",
+        json={**APPROVE_1001, "payout": 400, "decided_by": MAKER},
     )
     assert again.status_code == 409
     claim = client.get("/api/claims/CLM-1001").json()

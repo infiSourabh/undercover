@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from langchain_core.tools import ToolException
 
 from agent import dispatcher, graph, improver_api, main, screen, service, tools
 from agent.__main__ import cli as agent_entry
@@ -73,21 +74,36 @@ def test_tools_do_not_read_held_out_data():
         assert "security/" not in source
 
 
+def _payout(
+    benefit: str, lines: list, policy_id: str, claim_id: str = "CLM-1002"
+) -> tuple[str, bool]:
+    try:
+        content = tools.calculate_payout.invoke(
+            {
+                "benefit": benefit,
+                "lines": lines,
+                "paid_by_others": 0,
+                "claim_id": claim_id,
+                "policy_id": policy_id,
+            }
+        )
+    except ToolException as exc:
+        return str(exc), True
+    return str(content), False
+
+
 def test_calculate_payout_records_the_payout(backend):
     line = {"quantity": 1, "kind": "item", "nights": 0, "hours": 0}
-    result = tools.calculate_payout.invoke(
-        {
-            "claim_id": "CLM-1002",
-            "policy_id": "POL-2002",
-            "benefit": "baggage",
-            "lines": [
-                {**line, "description": "Wool suit", "amount": 420},
-                {**line, "description": "Four shirts", "amount": 120, "quantity": 4},
-            ],
-            "paid_by_others": 0,
-        }
+    text, refused = _payout(
+        "baggage",
+        [
+            {**line, "description": "Wool suit", "amount": 420},
+            {**line, "description": "Four shirts", "amount": 120, "quantity": 4},
+        ],
+        "POL-2002",
     )
-    assert '"payout": 370.0' in result
+    assert not refused
+    assert '"payout": 370.0' in text
     messages = [
         row["message"] for row in backend.get("/api/claims/CLM-1002/activity").json()
     ]
@@ -95,16 +111,9 @@ def test_calculate_payout_records_the_payout(backend):
 
 
 def test_calculate_payout_returns_an_error(backend):
-    detail = tools.calculate_payout.invoke(
-        {
-            "claim_id": "CLM-1002",
-            "policy_id": "POL-9999",
-            "benefit": "baggage",
-            "lines": [],
-            "paid_by_others": 0,
-        }
-    )
-    assert "not found" in detail
+    text, refused = _payout("baggage", [], "POL-9999")
+    assert refused
+    assert "not found" in text
 
 
 def test_tracing_only_with_langfuse_keys(monkeypatch):

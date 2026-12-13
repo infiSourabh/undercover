@@ -178,3 +178,152 @@ it("signs off an over-limit claim as decided and paid", async () => {
     ),
   ).toBeDefined();
 });
+
+function lookup(file: string, subject: string, owner: string) {
+  return {
+    message: `Looked up ${subject} in ${file}.`,
+    kind: "lookup",
+    detail: {
+      subject,
+      file,
+      system: "Context",
+      owner,
+      reviewed: "2026-03-01",
+    },
+  };
+}
+
+it("shows a tool call, a lookup, a memory search, a memory save and a refusal", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (url.endsWith("/activity")) {
+        return jsonResponse([
+          {
+            message: "Called lookup_term.",
+            kind: "tool",
+            detail: { tool: "lookup_term" },
+          },
+          lookup("glossary.yaml", "deductible", "Product"),
+          {
+            message: "Searched memory: delayed flight",
+            kind: "memory_search",
+            detail: { query: "delayed flight", texts: ["Earlier delay."] },
+          },
+          {
+            message: "Saved this claim and the decision to memory.",
+            kind: "memory_save",
+            detail: { saved: "Decision: approve" },
+          },
+          {
+            message: "Section 14 needs a reason.",
+            kind: "refusal",
+            detail: { gateway: false },
+          },
+        ]);
+      }
+      if (url.includes("/handlers")) return jsonResponse(handlers);
+      return jsonResponse(claim1001);
+    }),
+  );
+  renderClaim("CLM-1001");
+  expect(await screen.findByText("Called lookup_term.")).toBeDefined();
+  expect(
+    screen.getByText("Looked up deductible in glossary.yaml."),
+  ).toBeDefined();
+  expect(screen.getByText("Searched memory: delayed flight")).toBeDefined();
+  expect(
+    screen.getByText("Saved this claim and the decision to memory."),
+  ).toBeDefined();
+  expect(screen.getByText("Section 14 needs a reason.").className).toContain(
+    "refusal",
+  );
+});
+
+it("groups context lookups by file with the source", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (url.endsWith("/activity")) {
+        return jsonResponse([
+          lookup("glossary.yaml", "deductible", "Product"),
+          lookup("glossary.yaml", "carrier", "Product"),
+          lookup("policy_wording.md", "3. Trip Delay", "Legal"),
+        ]);
+      }
+      if (url.includes("/handlers")) return jsonResponse(handlers);
+      return jsonResponse(claim1001);
+    }),
+  );
+  renderClaim("CLM-1001");
+  expect(
+    await screen.findByRole("heading", { name: "Context used" }),
+  ).toBeDefined();
+  const files = [...document.querySelectorAll(".context-file")];
+  expect(files).toHaveLength(2);
+  expect(files[0]?.textContent).toContain("glossary.yaml");
+  expect(files[0]?.textContent).toContain("Context");
+  expect(files[0]?.textContent).toContain("Product");
+  expect(files[0]?.textContent).toContain("2026-03-01");
+  expect(files[0]?.textContent).toContain("deductible");
+  expect(files[0]?.textContent).toContain("carrier");
+  expect(files[1]?.textContent).toContain("policy_wording.md");
+  expect(files[1]?.textContent).toContain("Legal");
+});
+
+it("shows the calculation, the maker, the time and the manual version", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (url.endsWith("/activity")) return jsonResponse([]);
+      if (url.includes("/handlers")) return jsonResponse(handlers);
+      return jsonResponse({
+        ...claim1001,
+        decision: {
+          ...claim1001.decision,
+          calculation: {
+            lines: [{ description: "hotel", amount: 470 }],
+            payout: 420,
+            calculation: [
+              { step: "Claimed", amount: 470 },
+              { step: "Deductible", amount: 50 },
+            ],
+          },
+          decided_by: "UnderCover Agent, configuration 1",
+          decided_at: "2026-11-26T14:05:00+00:00",
+          manual_version: "2026.2",
+        },
+      });
+    }),
+  );
+  renderClaim("CLM-1001");
+  const lines = await screen.findAllByText(/\$470\.00|\$50\.00/);
+  expect(lines.length).toBeGreaterThan(0);
+  expect(document.querySelectorAll(".calculation")).toHaveLength(2);
+  expect(
+    screen.getByText(
+      /Decided by UnderCover Agent, configuration 1 on Nov 26, 2026/,
+    ),
+  ).toBeDefined();
+  expect(screen.getByText("Claims manual 2026.2.")).toBeDefined();
+});
+
+it("says the Gateway refused the payment", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      const url = urlOf(input);
+      if (url.endsWith("/activity")) return jsonResponse([]);
+      if (url.includes("/handlers")) return jsonResponse(handlers);
+      return jsonResponse({ ...claim1002, hold_reason: "gateway" });
+    }),
+  );
+  renderClaim("CLM-1002");
+  expect(
+    await screen.findByText("The Gateway refused the payment."),
+  ).toBeDefined();
+  expect(screen.queryByText(/over \$1,000/)).toBeNull();
+});

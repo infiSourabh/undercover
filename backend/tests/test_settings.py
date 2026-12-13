@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from backend.db import configurations, recipes, settings_changes
 from backend.store import CLAIM_INSTRUCTIONS_PATH
+from backend.tests.approvals import approve
 from backend.tests.test_decisions import APPROVE_1001
 
 MARCUS = "marcus.oyelaran@undercover.example"
@@ -138,9 +139,9 @@ def test_only_dana_can_change_the_limit(anon, client, token_for, engine):
 
 def test_a_new_limit_applies_to_the_next_decision(client):
     over = {**APPROVE_1001, "payout": 1500}
-    first = client.post("/api/claims/CLM-1001/decision", json=over)
+    first = approve(client, "CLM-1001", over)
     assert first.json()["status"] == "waiting_for_sign_off"
     assert client.put("/api/settings", json=_body(client, 2000)).status_code == 200
     assert client.get("/api/claims/CLM-1001").json()["status"] == "waiting_for_sign_off"
-    second = client.post("/api/claims/CLM-1003/decision", json=over)
+    second = approve(client, "CLM-1003", over)
     assert second.json()["status"] == "in_progress"

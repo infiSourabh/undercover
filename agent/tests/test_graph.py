@@ -5,7 +5,8 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from agent import graph
-from agent.tests.conftest import call, decision, stub
+from agent.tests.approvals import approve
+from agent.tests.conftest import calculation, call, decision, stub
 from backend.tests.test_decisions import APPROVE_1001
 from backend.usage import time_segments, usage_rows, usage_total
 
@@ -18,10 +19,9 @@ def _messages(client, claim_id: str) -> list[str]:
 
 def _approve(payout: float):
     return [
-        call("get_claim", claim_id="CLM-1001"),
-        call(
-            "read_section", claim_id="CLM-1001", name="wording", heading="3. Trip Delay"
-        ),
+        call("get_claim"),
+        call("read_section", document="policy_wording", number=3),
+        calculation(payout),
         AIMessage(content=f"Approve, {payout}."),
         decision("approve", payout),
     ]
@@ -31,14 +31,16 @@ def test_a_claim_run_reads_configuration_1(backend, saver, monkeypatch):
     seen: dict[str, str] = {}
     original = graph.build_graph
 
-    def wrap(llm, prompt, memory):
+    def wrap(llm, prompt, memory, screen=None, bound_tools=None):
         seen["prompt"] = prompt
-        return original(llm, prompt, memory)
+        return original(llm, prompt, memory, screen, bound_tools)
 
     monkeypatch.setattr(graph, "build_graph", wrap)
     graph.claim_graph(stub())
     instructions = backend.get("/api/configurations/1").json()["instructions"]
-    assert seen["prompt"] == instructions
+    wording = backend.get("/api/documents/wording").json()["body"]
+    manual = backend.get("/api/documents/manual").json()["body"]
+    assert seen["prompt"] == f"{instructions.rstrip()}\n\n{wording}\n\n{manual}"
     assert "/api/configurations/" in Path(graph.__file__).read_text(encoding="utf-8")
 
 
@@ -49,12 +51,21 @@ def test_under_limit_decides_and_pays(backend, saver):
     assert claim["status"] == "decided"
     assert claim["payment"]["amount"] == 420
     messages = _messages(backend, "CLM-1001")
-    assert "Read policy wording: 3. Trip Delay" in messages
+    rows = backend.get("/api/claims/CLM-1001/activity").json()
+    lookup = next(row for row in rows if row["kind"] == "lookup")
+    assert lookup["detail"]["file"] == "policy_wording.md"
+    assert lookup["detail"]["owner"] == "Legal"
+    assert lookup["detail"]["system"]
+    assert lookup["detail"]["reviewed"]
     assert messages.count("Paid $420.00.") == 1
 
 
 def test_over_limit_pauses_then_sign_off_pays_once(backend, saver, monkeypatch):
-    model = stub(AIMessage(content="Approve 1150."), decision("approve", 1150))
+    model = stub(
+        calculation(1150),
+        AIMessage(content="Approve 1150."),
+        decision("approve", 1150),
+    )
     line, _ = graph.work("CLM-1002", model)
     assert line.endswith("waiting for a handler's sign-off")
     claim = backend.get("/api/claims/CLM-1002").json()
@@ -139,14 +150,14 @@ def test_refusal_goes_back_to_the_model(backend, saver):
 
 
 def test_stops_at_30_model_calls(backend, saver):
-    model = stub(*[call("get_claim", claim_id="CLM-1005") for _ in range(31)])
+    model = stub(*[call("get_claim") for _ in range(31)])
     _, todo = graph.work("CLM-1005", model)
     assert model.calls == graph.MAX_MODEL_CALLS == 30
     assert todo == "todo"
 
 
 def test_decided_claim_is_not_worked_again(backend, saver):
-    backend.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
+    approve(backend, "CLM-1001", APPROVE_1001)
     backend.post("/api/claims/CLM-1001/payment", json={"amount": 420})
     model = stub()
     assert graph.work("CLM-1001", model)[1] == "done"
@@ -163,7 +174,7 @@ def _priced(message, cost):
 def test_model_replies_record_usage_on_their_run(backend, saver, engine):
     text = _priced(AIMessage(content="Approve, 420."), 0.02)
     choice = _priced(decision("approve", 420), 0.03)
-    graph.work("CLM-1001", stub(*_approve(420)[:2], text, choice))
+    graph.work("CLM-1001", stub(*_approve(420)[:3], text, choice))
     assert usage_rows(engine, "CLM-1001") == [
         {"run_id": None, "prompt_tokens": 10, "completion_tokens": 4, "cost": 0.02},
         {"run_id": None, "prompt_tokens": 10, "completion_tokens": 4, "cost": 0.03},
@@ -172,7 +183,8 @@ def test_model_replies_record_usage_on_their_run(backend, saver, engine):
     graph.work(
         "CLM-1004",
         stub(
-            call("get_claim", claim_id="CLM-1004"),
+            call("get_claim"),
+            calculation(186),
             other,
             decision("approve", 186),
         ),
@@ -195,7 +207,12 @@ def test_working_time_leaves_out_the_sign_off_wait(backend, saver, engine):
     assert finished[0] > 0
 
     graph.work(
-        "CLM-1002", stub(AIMessage(content="Approve 1150."), decision("approve", 1150))
+        "CLM-1002",
+        stub(
+            calculation(1150),
+            AIMessage(content="Approve 1150."),
+            decision("approve", 1150),
+        ),
     )
     paused = time_segments(engine, "CLM-1002")
     assert len(paused) == 1

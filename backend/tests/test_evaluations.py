@@ -5,6 +5,7 @@ from pathlib import Path
 from sqlalchemy import select, update
 
 from backend.db import claims, handler_decisions, run_claims, runs
+from backend.tests.approvals import MAKER, approve
 from backend.tests.test_decisions import APPROVE_1001
 from backend.tests.test_runs import DISPATCH
 
@@ -27,7 +28,7 @@ FIXTURE = [
 
 
 def test_tiny_queue_evaluation_copies_five_claims(client, engine):
-    client.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
+    approve(client, "CLM-1001", APPROVE_1001)
     before = client.get("/api/claims").json()
     created = client.post("/api/runs", json=EVALUATION)
     assert created.status_code == 200
@@ -120,15 +121,17 @@ def test_get_evaluation_matches_the_hand_worked_fixture(client, engine):
         )
         if agent is None:
             continue
-        client.post(
-            f"/api/claims/{copy_id}/decision",
-            json={
-                "outcome": agent,
-                "payout": payout,
-                "explanation": "Fixture.",
-                "policy_section": "3. Trip Delay",
-            },
-        )
+        body = {
+            "outcome": agent,
+            "payout": payout,
+            "explanation": "Fixture.",
+            "policy_section": "3. Trip Delay",
+            "decided_by": MAKER,
+        }
+        if agent == "approve":
+            approve(client, copy_id, body)
+        else:
+            client.post(f"/api/claims/{copy_id}/decision", json=body)
     scored = client.get(f"/api/evaluations/{run_id}").json()
     assert scored["decision_accuracy"] == 0.4
     assert scored["accuracy"] == 0.4

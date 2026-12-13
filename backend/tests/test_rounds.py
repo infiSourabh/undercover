@@ -484,6 +484,9 @@ def _mark(engine, run_id: str, copies: list[str]) -> tuple[str, str]:
                     explanation="because the receipt matches",
                     policy_section="3. Trip Delay",
                     approval_limit=1000,
+                    decided_by="Test",
+                    decided_at="2026-01-01T00:00:00+00:00",
+                    manual_version="2026.2",
                 )
             )
             if index == 0:

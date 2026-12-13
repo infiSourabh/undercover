@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Connection, Engine, Row, insert, select, update
+from sqlalchemy import Connection, Engine, Row, delete, insert, select, update
 
 from backend.db import (
     activity,
+    calculations,
     claims,
     decisions,
+    documents,
     handlers,
     payments,
     settings,
@@ -49,8 +52,21 @@ def _one(conn: Connection, table, claim_id: str) -> Row | None:
     return conn.execute(select(table).where(table.c.claim_id == claim_id)).first()
 
 
-def _append(conn: Connection, claim_id: str, message: str) -> None:
-    conn.execute(insert(activity).values(claim_id=claim_id, message=message))
+def _append(
+    conn: Connection,
+    claim_id: str,
+    message: str,
+    kind: str | None = None,
+    detail: dict[str, Any] | None = None,
+) -> None:
+    conn.execute(
+        insert(activity).values(
+            claim_id=claim_id,
+            message=message,
+            kind=kind,
+            detail=None if detail is None else json.dumps(detail),
+        )
+    )
 
 
 def _set_status(conn: Connection, claim_id: str, status: str) -> None:
@@ -85,8 +101,6 @@ def _decide_error(claim: Row, outcome: str, payout: float) -> str | None:
         return "This claim is already decided."
     if outcome not in {"approve", "decline", "refer"}:
         return "Outcome must be approve, decline or refer."
-    if outcome != "approve" and round(payout, 2) != 0:
-        return "A decline or refer must have a payout of 0."
     return None
 
 
@@ -119,13 +133,17 @@ def _pay_error(
 
 
 def _sign_off_error(
-    decision: Row | None, existing: Row | None, handler: Row, limit: float
+    decision: Row | None,
+    existing: Row | None,
+    handler: Row,
+    limit: float,
+    gateway: bool,
 ) -> str | None:
     if existing is not None:
         return "This claim already has a sign-off."
     if decision is None or decision.outcome != "approve":
         return "Sign-off needs an approved payout over the limit."
-    if round(float(decision.payout), 2) <= limit:
+    if not gateway and round(float(decision.payout), 2) <= limit:
         return "Sign-off is only for payouts over the limit."
     if not handler.can_approve_over_limit:
         return "This handler cannot approve over the limit."
@@ -146,6 +164,7 @@ def decide(engine: Engine, claim_id: str, body: dict[str, Any]) -> dict[str, Any
         error = _decide_error(claim, outcome, payout)
         if error:
             raise StoreError(409, error)
+        stored = _calculation_for(conn, claim_id, int(claim.attempts), outcome, payout)
         conn.execute(
             insert(decisions).values(
                 claim_id=claim_id,
@@ -154,6 +173,10 @@ def decide(engine: Engine, claim_id: str, body: dict[str, Any]) -> dict[str, Any
                 explanation=body["explanation"],
                 policy_section=body["policy_section"],
                 approval_limit=_limit(conn),
+                calculation=None if stored is None else json.dumps(stored),
+                decided_by=body["decided_by"],
+                decided_at=now(),
+                manual_version=_manual_version(conn),
             )
         )
         _set_status(
@@ -161,6 +184,63 @@ def decide(engine: Engine, claim_id: str, body: dict[str, Any]) -> dict[str, Any
         )
         _append(conn, claim_id, _decision_message(outcome, payout))
     return _saved_claim(engine, claim_id)
+
+
+def save_calculation(
+    engine: Engine, claim_id: str, lines: list[dict[str, Any]], result: dict[str, Any]
+) -> None:
+    """Keep the latest calculation for this claim's current attempt."""
+    with engine.begin() as conn:
+        attempt = conn.execute(
+            select(claims.c.attempts).where(claims.c.claim_id == claim_id)
+        ).scalar_one_or_none()
+        if attempt is None:
+            raise StoreError(404, f"Claim {claim_id} not found.")
+        conn.execute(
+            delete(calculations).where(
+                calculations.c.claim_id == claim_id,
+                calculations.c.attempt == attempt,
+            )
+        )
+        conn.execute(
+            insert(calculations).values(
+                claim_id=claim_id,
+                attempt=attempt,
+                lines=json.dumps(lines),
+                payout=result["payout"],
+                calculation=json.dumps(result["calculation"]),
+            )
+        )
+
+
+def _calculation_for(
+    conn: Connection, claim_id: str, attempt: int, outcome: str, payout: float
+) -> dict[str, Any] | None:
+    if outcome != "approve":
+        return None
+    row = conn.execute(
+        select(calculations).where(
+            calculations.c.claim_id == claim_id,
+            calculations.c.attempt == attempt,
+        )
+    ).one_or_none()
+    if row is None:
+        raise StoreError(422, "Section 14 needs a calculation for this attempt.")
+    if not _same(row.payout, payout):
+        raise StoreError(422, "Section 14: the payout must match the calculation.")
+    return {
+        "lines": json.loads(row.lines),
+        "payout": row.payout,
+        "calculation": json.loads(row.calculation),
+    }
+
+
+def _manual_version(conn: Connection) -> str:
+    return str(
+        conn.execute(
+            select(documents.c.version).where(documents.c.name == "manual")
+        ).scalar_one()
+    )
 
 
 def pay(engine: Engine, claim_id: str, amount: float) -> dict[str, Any]:
@@ -212,6 +292,7 @@ def sign_off(engine: Engine, claim_id: str, handler_id: str) -> dict[str, Any]:
             _one(conn, sign_offs, claim_id),
             handler,
             _bound(decision),
+            claim.hold_reason == "gateway",
         )
         if error or decision is None:
             raise StoreError(
@@ -239,6 +320,26 @@ def sign_off(engine: Engine, claim_id: str, handler_id: str) -> dict[str, Any]:
     return _saved_claim(engine, claim_id)
 
 
+def hold_for_gateway(engine: Engine, claim_id: str) -> dict[str, Any]:
+    """Move an approved, unpaid claim in progress to waiting for sign-off."""
+    with engine.begin() as conn:
+        claim = _claim_row(conn, claim_id)
+        decision = _one(conn, decisions, claim_id)
+        payment = _one(conn, payments, claim_id)
+        approved = decision is not None and decision.outcome == "approve"
+        if claim.status != "in_progress" or not approved or payment is not None:
+            raise StoreError(
+                409,
+                "Only an approved, unpaid claim in progress can wait for the Gateway.",
+            )
+        conn.execute(
+            update(claims)
+            .where(claims.c.claim_id == claim_id)
+            .values(status="waiting_for_sign_off", hold_reason="gateway")
+        )
+    return _saved_claim(engine, claim_id)
+
+
 def start_claim(engine: Engine, claim_id: str, thread_id: str) -> dict[str, Any]:
     """Start a fresh attempt on a claim with a new thread."""
     with engine.begin() as conn:
@@ -258,25 +359,36 @@ def start_claim(engine: Engine, claim_id: str, thread_id: str) -> dict[str, Any]
     return _saved_claim(engine, claim_id)
 
 
-def list_activity(engine: Engine, claim_id: str) -> list[dict[str, str]]:
+def list_activity(engine: Engine, claim_id: str) -> list[dict[str, Any]]:
     """Return activity lines for a claim, oldest first."""
     with engine.connect() as conn:
         _claim_row(conn, claim_id)
         rows = conn.execute(
-            select(activity.c.message)
+            select(activity.c.message, activity.c.kind, activity.c.detail)
             .where(activity.c.claim_id == claim_id)
             .order_by(activity.c.id)
         )
-        return [{"message": row.message} for row in rows]
+        return [
+            {
+                "message": row.message,
+                "kind": row.kind,
+                "detail": None if row.detail is None else json.loads(row.detail),
+            }
+            for row in rows
+        ]
 
 
 def record_activity(
-    engine: Engine, claim_id: str, message: str
-) -> list[dict[str, str]]:
+    engine: Engine,
+    claim_id: str,
+    message: str,
+    kind: str | None = None,
+    detail: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """Append an activity line."""
     with engine.begin() as conn:
         _claim_row(conn, claim_id)
-        _append(conn, claim_id, message)
+        _append(conn, claim_id, message, kind, detail)
     return list_activity(engine, claim_id)
 
 

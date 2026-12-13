@@ -7,7 +7,7 @@ The data behind UnderCover Travel Insurance, a fictional insurer. Everything her
 - `company.json`: company settings. The live approval limit is a setting and starts at $1,000.
 - `improvement.json`: the floors, the noise, the tolerance, the spending limit and how many agents run at once.
 - `models.json`: the models a proposal may use, and the reasoning effort and price of each.
-- `plans.json`: the three plans (Economy, Premium, First) with their limits, waiting periods and deductibles, and the three add-ons.
+- `plans.json`: the three plans (Economy, Premium, First) with their limits, waiting periods and deductibles, and the three add-ons. Seeding reads the plans and the two documents from `context/`. The copies in `data/` remain.
 - `policies.json`: one policy per trip, with the plan, the add-ons, the purchase date, the trip and the travelers.
 - `customers.json`: contact details and claim history, with the date and a one line summary of each earlier claim. This is personal data.
 - `handlers.json`: the claims handlers. Dana Whitfield can approve over the limit. Marcus Oyelaran and Priya Raman cannot.

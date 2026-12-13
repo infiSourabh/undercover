@@ -14,9 +14,11 @@ from sqlalchemy import Engine, select
 from backend.actions import (
     StoreError,
     has_decision,
+    hold_for_gateway,
     list_activity,
     pay,
     record_activity,
+    save_calculation,
     set_status,
     sign_off,
     start_claim,
@@ -74,10 +76,9 @@ from backend.store import (
     list_claims,
     list_handlers,
     list_section_headings,
-    search_documents,
 )
 from backend.store import get_claim as load_claim
-from backend.store import read_section as load_section
+from backend.store import get_document as load_document
 from backend.usage import record_time, record_usage
 from backend.versions import get_configuration, list_configurations
 
@@ -87,8 +88,6 @@ AGENT_OPERATIONS = (
     "get_claim",
     "get_policy",
     "get_claim_history",
-    "search_documents",
-    "read_section",
     "calculate_payout",
     "record_decision",
     "pay_claim",
@@ -100,6 +99,7 @@ class DecisionBody(BaseModel):
     payout: float
     explanation: str
     policy_section: str
+    decided_by: str = ""
 
 
 class PaymentBody(BaseModel):
@@ -109,6 +109,8 @@ class PaymentBody(BaseModel):
 class ActivityBody(BaseModel):
     message: str
     status: str | None = None
+    kind: str | None = None
+    detail: dict[str, Any] | None = None
 
 
 class RunBody(BaseModel):
@@ -187,6 +189,7 @@ class PayoutBody(BaseModel):
     benefit: Benefit
     lines: list[Line]
     paid_by_others: float
+    claim_id: str = ""
 
 
 class StartClaimBody(BaseModel):
@@ -314,7 +317,7 @@ def get_one_claim(claim_id: str, request: Request) -> dict[str, Any]:
 
 
 @router.get("/api/claims/{claim_id}/activity", operation_id="list_activity")
-def get_activity(claim_id: str, request: Request) -> list[dict[str, str]]:
+def get_activity(claim_id: str, request: Request) -> list[dict[str, Any]]:
     """Return the activity on a claim, oldest first."""
     return _call(list_activity, _db(request), claim_id)
 
@@ -322,14 +325,35 @@ def get_activity(claim_id: str, request: Request) -> list[dict[str, str]]:
 @router.post("/api/claims/{claim_id}/activity", operation_id="record_activity")
 def post_activity(
     claim_id: str, body: ActivityBody, request: Request
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """Append an activity line on a claim."""
     path = _db(request)
     if body.status == "in_progress":
         _call(set_status, path, claim_id, "in_progress")
     elif body.status == "waiting" and not has_decision(path, claim_id):
         _call(set_status, path, claim_id, "waiting")
-    return _call(record_activity, path, claim_id, body.message)
+    return _call(record_activity, path, claim_id, body.message, body.kind, body.detail)
+
+
+def _section_14(body: DecisionBody) -> None:
+    """Refuse an incomplete decision before the claim is read."""
+    if not body.explanation.strip():
+        raise HTTPException(status_code=422, detail="Section 14 needs a reason.")
+    if not body.policy_section.strip():
+        raise HTTPException(status_code=422, detail="Section 14 needs a section.")
+    if not body.decided_by.strip():
+        raise HTTPException(
+            status_code=422, detail="Section 14 needs who made the decision."
+        )
+    if body.outcome == "approve" and round(body.payout, 2) == 0:
+        raise HTTPException(
+            status_code=422, detail="Section 14: an approval pays something."
+        )
+    if body.outcome in {"decline", "refer"} and round(body.payout, 2) != 0:
+        raise HTTPException(
+            status_code=422,
+            detail="Section 14: a decline or a referral pays nothing.",
+        )
 
 
 @router.post("/api/claims/{claim_id}/decision", operation_id="record_decision")
@@ -337,6 +361,7 @@ def record_claim_decision(
     claim_id: str, body: DecisionBody, request: Request
 ) -> dict[str, Any]:
     """Record the agent's decision on a claim."""
+    _section_14(body)
     return _call(store_decide, _db(request), claim_id, body.model_dump())
 
 
@@ -374,6 +399,12 @@ def pay_claim(claim_id: str, body: PaymentBody, request: Request) -> dict[str, A
             status_code=403, detail=f"The approval limit is {usd(limit)}."
         )
     return _call(pay, _db(request), claim_id, body.amount)
+
+
+@router.post("/api/claims/{claim_id}/gateway-hold", operation_id="hold_for_gateway")
+def post_gateway_hold(claim_id: str, request: Request) -> dict[str, Any]:
+    """Move an approved, unpaid claim in progress to waiting for sign-off."""
+    return _call(hold_for_gateway, _db(request), claim_id)
 
 
 @router.post("/api/claims/{claim_id}/start", operation_id="start_claim")
@@ -497,17 +528,24 @@ def post_payout(body: PayoutBody, request: Request) -> dict[str, Any]:
         raise HTTPException(
             status_code=404, detail=f"Policy {body.policy_id} not found."
         )
-    return dict(
+    result = dict(
         work_out_payout(
             policy, approval_limit(path), body.benefit, body.lines, body.paid_by_others
         )
     )
+    if body.claim_id:
+        lines = [line.model_dump() for line in body.lines]
+        _call(save_calculation, path, body.claim_id, lines, result)
+    return result
 
 
-@router.get("/api/documents/search", operation_id="search_documents")
-def find_sections(query: str, request: Request) -> list[dict[str, str]]:
-    """Find sections of the wording and the manual that match a query."""
-    return search_documents(_db(request), query)
+@router.get("/api/documents/{name}", operation_id="get_document")
+def document(name: str, request: Request) -> dict[str, str]:
+    """Return one stored document, without its front matter."""
+    found = load_document(_db(request), name)
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"Document {name} not found.")
+    return found
 
 
 @router.get("/api/documents/{name}/sections", operation_id="list_sections")
@@ -517,19 +555,6 @@ def list_sections(name: str, request: Request) -> list[str]:
     if headings is None:
         raise HTTPException(status_code=404, detail=f"Document {name} not found.")
     return headings
-
-
-@router.get(
-    "/api/documents/{name}/sections/{heading:path}", operation_id="read_section"
-)
-def read_section(name: str, heading: str, request: Request) -> dict[str, str]:
-    """Return one section of the wording or the manual."""
-    text = load_section(_db(request), name, heading)
-    if text is None:
-        raise HTTPException(
-            status_code=404, detail=f"Section {heading} not found in {name}."
-        )
-    return {"heading": heading, "text": text}
 
 
 @router.get("/api/policy-wording", operation_id="get_policy_wording")

@@ -5,17 +5,22 @@ from __future__ import annotations
 import json
 import os
 from contextvars import ContextVar
-from typing import Any, Literal
-from urllib.parse import quote
+from typing import Annotated, Any, Literal
 
 import httpx
 from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import tool
+from langchain_core.tools import ToolException, tool
 from langchain_openai import ChatOpenAI
 from langfuse.langchain import CallbackHandler
+from langgraph.prebuilt import InjectedState
 from pydantic import BaseModel, Field, SecretStr
 
-BACKEND_URL = "http://localhost:8000"
+from agent.claim_text import claim_text
+from agent.client import backend as open_backend
+from agent.gateway import GatewayDenied
+from agent.memory import search_customer
+from agent.routing import active_route
+
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "openai/gpt-6-luna"
 run_tag: ContextVar[str] = ContextVar("run_tag", default="")
@@ -23,11 +28,7 @@ run_tag: ContextVar[str] = ContextVar("run_tag", default="")
 
 def backend() -> httpx.Client:
     """Return a client for the UnderCover backend."""
-    headers = {}
-    key = os.getenv("UNDERCOVER_API_KEY", "")
-    if key:
-        headers["X-API-Key"] = key
-    return httpx.Client(base_url=BACKEND_URL, timeout=60, headers=headers)
+    return open_backend()
 
 
 def _money(amount: float) -> str:
@@ -38,43 +39,172 @@ def _stage(claim_id: str, message: str) -> None:
     print(f"{claim_id}: {message}", flush=True)
 
 
+def _note(
+    claim_id: str,
+    message: str,
+    kind: str | None = None,
+    detail: dict | None = None,
+) -> None:
+    body: dict[str, Any] = {"message": message}
+    if kind is not None:
+        body["kind"] = kind
+        body["detail"] = detail or {}
+    with backend() as client:
+        client.post(f"/api/claims/{claim_id}/activity", json=body)
+
+
+def _published_name(target: str, operation: str) -> str:
+    """The Gateway's tool name on that route, and the agent's own name otherwise."""
+    if type(active_route()).__name__ == "GatewayRoute":
+        return f"{target}___{operation}"
+    return operation
+
+
+def _call(claim_id: str, target: str, operation: str, arguments: dict) -> str:
+    """Call the active route. A Gateway refusal is recorded and returned as one."""
+    try:
+        result = active_route().call(target, operation, arguments)
+    except GatewayDenied as exc:
+        _note(
+            claim_id,
+            f"The Gateway refused the call: {exc}",
+            "refusal",
+            {"gateway": True},
+        )
+        raise ToolException(f"The Gateway refused that call: {exc}") from exc
+    _note(
+        claim_id,
+        f"Called {_published_name(target, operation)}.",
+        "tool",
+        {"tool": _published_name(target, operation)},
+    )
+    return result
+
+
 @tool
-def get_claim(claim_id: str) -> str:
+def get_claim(claim_id: Annotated[str, InjectedState("claim_id")]) -> str:
     """Read the claim, the customer's policy and claim history."""
-    with backend() as client:
-        response = client.get(f"/api/claims/{claim_id}")
-        response.raise_for_status()
-        client.post(
-            f"/api/claims/{claim_id}/activity",
-            json={"message": "Read the claim, the policy, and the claim history"},
-        )
+    raw = _call(claim_id, "undercover-app", "get_claim", {"claim_id": claim_id})
+    _note(claim_id, "Read the claim, the policy, and the claim history")
     _stage(claim_id, "read the claim")
-    return json.dumps(response.json())
+    return claim_text(json.loads(raw))
 
 
 @tool
-def list_sections(claim_id: str, name: str) -> str:
-    """List the section headings of the policy wording or the claims manual."""
-    with backend() as client:
-        response = client.get(f"/api/documents/{name}/sections")
-        response.raise_for_status()
-    _stage(claim_id, f"list {name} sections")
-    return json.dumps(response.json())
+def get_policy(
+    policy_id: Annotated[str, InjectedState("policy_id")],
+    claim_id: Annotated[str, InjectedState("claim_id")],
+) -> str:
+    """Read the customer's policy."""
+    raw = _call(claim_id, "undercover-app", "get_policy", {"policy_id": policy_id})
+    _note(claim_id, "Read the policy.")
+    return raw
 
 
 @tool
-def read_section(claim_id: str, name: str, heading: str) -> str:
-    """Read one section of the policy wording or the claims manual."""
-    with backend() as client:
-        response = client.get(f"/api/documents/{name}/sections/{quote(heading)}")
-        response.raise_for_status()
-        label = "policy wording" if name == "wording" else "claims manual"
-        client.post(
-            f"/api/claims/{claim_id}/activity",
-            json={"message": f"Read {label}: {heading}"},
+def get_claim_history(
+    claim_id: Annotated[str, InjectedState("claim_id")],
+) -> str:
+    """Read the customer's earlier claims."""
+    return _call(
+        claim_id, "undercover-app", "get_claim_history", {"claim_id": claim_id}
+    )
+
+
+def _lookup_steps(operation: str, arguments: dict, raw: str) -> list[dict]:
+    payload = json.loads(raw)
+    found = payload["sections"] if operation == "search_documents" else [payload]
+    steps = []
+    for item in found:
+        if "file" not in item:
+            continue
+        source = item["source"]
+        subject = (
+            item.get("heading")
+            or arguments.get("term")
+            or arguments.get("plan")
+            or arguments.get("record")
+            or arguments.get("query")
+            or operation
         )
-    _stage(claim_id, f"read {name} {heading}")
-    return response.json()["text"]
+        steps.append(
+            {
+                "message": f"Looked up {subject} in {item['file']}.",
+                "detail": {
+                    "subject": subject,
+                    "file": item["file"],
+                    "system": source["system"],
+                    "owner": source["owner"],
+                    "reviewed": source["reviewed"],
+                },
+            }
+        )
+    return steps
+
+
+def _context(claim_id: str, operation: str, arguments: dict) -> str:
+    raw = _call(claim_id, "undercover-context", operation, arguments)
+    for step in _lookup_steps(operation, arguments, raw):
+        _note(claim_id, step["message"], "lookup", step["detail"])
+    return raw
+
+
+@tool
+def lookup_term(term: str, claim_id: Annotated[str, InjectedState("claim_id")]) -> str:
+    """Look up a term in the glossary."""
+    return _context(claim_id, "lookup_term", {"term": term})
+
+
+@tool
+def describe_fields(
+    record: Literal["claim", "policy", "previous_claim"],
+    claim_id: Annotated[str, InjectedState("claim_id")],
+) -> str:
+    """Read the data dictionary's fields for a claim, a policy or a previous claim."""
+    return _context(claim_id, "describe_fields", {"record": record})
+
+
+@tool
+def get_plan(
+    plan: Literal["economy", "premium", "first"],
+    claim_id: Annotated[str, InjectedState("claim_id")],
+) -> str:
+    """Read one plan's limits, waiting periods, deductible and add-ons."""
+    return _context(claim_id, "get_plan", {"plan": plan})
+
+
+@tool
+def get_claim_rules(claim_id: Annotated[str, InjectedState("claim_id")]) -> str:
+    """Read the claim rules."""
+    return _context(claim_id, "get_claim_rules", {})
+
+
+@tool
+def search_reference_data(
+    query: str, claim_id: Annotated[str, InjectedState("claim_id")]
+) -> str:
+    """Search the reference facts for every word of a query."""
+    return _context(claim_id, "search_reference_data", {"query": query})
+
+
+@tool
+def search_documents(
+    query: str, claim_id: Annotated[str, InjectedState("claim_id")]
+) -> str:
+    """Search the policy wording and the claims manual."""
+    return _context(claim_id, "search_documents", {"query": query})
+
+
+@tool
+def read_section(
+    document: Literal["policy_wording", "claims_manual"],
+    number: int,
+    claim_id: Annotated[str, InjectedState("claim_id")],
+) -> str:
+    """Read one numbered section of the policy wording or the claims manual."""
+    raw = _context(claim_id, "read_section", {"document": document, "number": number})
+    _stage(claim_id, f"read {document} {number}")
+    return raw
 
 
 class Line(BaseModel):
@@ -122,45 +252,69 @@ Benefit = Literal[
 
 @tool(parse_docstring=True)
 def calculate_payout(
-    claim_id: str,
-    policy_id: str,
     benefit: Benefit,
     lines: list[Line],
     paid_by_others: float,
+    claim_id: Annotated[str, InjectedState("claim_id")],
+    policy_id: Annotated[str, InjectedState("policy_id")],
 ) -> str:
     """Work out the payout on an approved claim with UnderCover's payout rules.
 
     Args:
-        claim_id: The claim's id
-        policy_id: The customer's policy id
         benefit: The benefit the claim is paid under
         lines: The covered items and expenses, one for each line of the claim,
             with any excluded ones left out. A pair or a set counts as one item
         paid_by_others: Anything a carrier, hotel or other party has paid or
             refunded for the same loss, or 0
     """
-    with backend() as client:
-        response = client.post(
-            "/api/payouts",
-            json={
-                "policy_id": policy_id,
-                "benefit": benefit,
-                "lines": [Line.model_validate(line).model_dump() for line in lines],
-                "paid_by_others": paid_by_others,
-            },
-        )
-        if response.is_error:
-            return str(response.json()["detail"])
-        payout = response.json()
-        client.post(
-            f"/api/claims/{claim_id}/activity",
-            json={"message": f"Worked out the payout: {_money(payout['payout'])}"},
-        )
+    payload = {
+        "claim_id": claim_id,
+        "policy_id": policy_id,
+        "benefit": benefit,
+        "lines": [Line.model_validate(line).model_dump() for line in lines],
+        "paid_by_others": paid_by_others,
+    }
+    raw = _call(claim_id, "undercover-app", "calculate_payout", payload)
+    payout = json.loads(raw)
+    _note(claim_id, f"Worked out the payout: {_money(payout['payout'])}")
     _stage(claim_id, f"payout {payout['payout']}")
-    return json.dumps(payout)
+    return raw
 
 
-CLAIM_TOOLS = [get_claim, list_sections, read_section, calculate_payout]
+@tool
+def search_memory(
+    query: str,
+    claim_id: Annotated[str, InjectedState("claim_id")],
+    customer_id: Annotated[str, InjectedState("customer_id")],
+) -> str:
+    """Search what we remember about this claim's customer from earlier claims."""
+    store = active_route().store
+    try:
+        found = search_customer(store, customer_id, claim_id, query)
+    except Exception as exc:  # noqa: BLE001 - a store error is a refusal
+        raise ToolException(f"Memory could not be searched: {exc}") from exc
+    _note(
+        claim_id,
+        f"Searched memory: {query}",
+        "memory_search",
+        {"query": query, "texts": found},
+    )
+    return json.dumps(found)
+
+
+CLAIM_TOOLS = [
+    get_claim,
+    get_policy,
+    get_claim_history,
+    lookup_term,
+    describe_fields,
+    get_plan,
+    get_claim_rules,
+    search_reference_data,
+    search_documents,
+    read_section,
+    calculate_payout,
+]
 
 
 def tracing(claim_id: str, thread_id: str, run_id: str = "") -> RunnableConfig:

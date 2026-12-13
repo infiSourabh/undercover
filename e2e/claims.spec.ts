@@ -27,6 +27,47 @@ function venvPython(): string {
   return existsSync(win) ? win : unix;
 }
 
+const MAKER = "UnderCover Agent, configuration 1";
+
+async function recordDecision(
+  request: APIRequestContext,
+  claimId: string,
+  body: {
+    outcome: string;
+    payout: number;
+    explanation: string;
+    policy_section: string;
+  },
+) {
+  const decided = { ...body, decided_by: MAKER };
+  if (body.outcome === "approve") {
+    const claim = (await (
+      await agentGet(request, `/api/claims/${claimId}`)
+    ).json()) as {
+      policy_id: string;
+      policy: { limits: { deductible: number } };
+    };
+    const stored = await agentPost(request, "/api/payouts", {
+      claim_id: claimId,
+      policy_id: claim.policy_id,
+      benefit: "emergency_medical",
+      lines: [
+        {
+          description: "Emergency care",
+          amount: body.payout + claim.policy.limits.deductible,
+          quantity: 1,
+          kind: "expense",
+          nights: 0,
+          hours: 0,
+        },
+      ],
+      paid_by_others: 0,
+    });
+    expect(stored.ok()).toBeTruthy();
+  }
+  return agentPost(request, `/api/claims/${claimId}/decision`, decided);
+}
+
 const APPROVE_1001 = {
   outcome: "approve",
   payout: 420,
@@ -80,7 +121,7 @@ test("an under-limit approval paid by the agent shows decided", async ({
   page,
   request,
 }) => {
-  await agentPost(request, "/api/claims/CLM-1001/decision", APPROVE_1001);
+  await recordDecision(request, "CLM-1001", APPROVE_1001);
   await page.goto("/claims/CLM-1001");
   await expect(
     page.getByText("The delay is covered. The payout is the claimed expenses."),
@@ -96,7 +137,7 @@ test("a sign-off pays the claim without calling the agent", async ({
   page,
   request,
 }) => {
-  await agentPost(request, "/api/claims/CLM-1002/decision", APPROVE_1002);
+  await recordDecision(request, "CLM-1002", APPROVE_1002);
   await page.goto("/claims/CLM-1002");
   await expect(page.getByRole("button", { name: "Pay" })).toHaveCount(0);
   await page.getByRole("button", { name: "Sign off" }).click();
@@ -198,7 +239,7 @@ test("starting a dispatch asks the agent and then shows the summary", async ({
   await agentPost(request, `/api/runs/${run.run_id}/claims`, {
     claim_ids: ["CLM-1001"],
   });
-  await agentPost(request, "/api/claims/CLM-1001/decision", APPROVE_1001);
+  await recordDecision(request, "CLM-1001", APPROVE_1001);
   await agentPost(request, "/api/claims/CLM-1001/payment", { amount: 420 });
   await agentPost(request, `/api/runs/${run.run_id}/finish`, {
     status: "finished",
@@ -262,11 +303,11 @@ test("an evaluation shows on the scoreboard and the queue is unchanged", async (
     ["CLM-1015", "approve", 80],
     ["CLM-1017", "refer", 0],
   ] as const) {
-    const decision = await agentPost(
-      request,
-      `/api/claims/${copy[source]}/decision`,
-      { ...note, outcome, payout },
-    );
+    const decision = await recordDecision(request, copy[source], {
+      ...note,
+      outcome,
+      payout,
+    });
     expect(decision.ok()).toBeTruthy();
   }
   const finished = await agentPost(request, `/api/runs/${run.run_id}/finish`, {

@@ -470,6 +470,12 @@ label {
   padding: 0.35rem 0 0.35rem 1.4rem;
 }
 
+.activity li.refusal {
+  background: var(--raspberry);
+  color: white;
+  padding-left: 0.6rem;
+}
+
 .activity li::before {
   content: "";
   position: absolute;

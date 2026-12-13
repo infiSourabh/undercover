@@ -1,12 +1,13 @@
 """Sign-in on the actions a handler takes."""
 
+from backend.tests.approvals import approve
 from backend.tests.test_decisions import APPROVE_1002
 
 MARCUS = "marcus.oyelaran@undercover.example"
 
 
 def test_a_bad_token_is_refused(anon, client):
-    client.post("/api/claims/CLM-1002/decision", json=APPROVE_1002)
+    approve(client, "CLM-1002", APPROVE_1002)
     refused = anon.post(
         "/api/claims/CLM-1002/sign-off",
         headers={"Authorization": "Bearer not-a-token"},
@@ -16,7 +17,7 @@ def test_a_bad_token_is_refused(anon, client):
 
 
 def test_sign_off_refused_without_a_valid_sign_in(anon, client, token_for):
-    client.post("/api/claims/CLM-1002/decision", json=APPROVE_1002)
+    approve(client, "CLM-1002", APPROVE_1002)
     missing = anon.post("/api/claims/CLM-1002/sign-off")
     assert missing.status_code == 401
     unknown = anon.post(
@@ -28,7 +29,7 @@ def test_sign_off_refused_without_a_valid_sign_in(anon, client, token_for):
 
 
 def test_marcus_cannot_sign_off_over_the_limit(anon, client, token_for):
-    client.post("/api/claims/CLM-1002/decision", json=APPROVE_1002)
+    approve(client, "CLM-1002", APPROVE_1002)
     refused = anon.post(
         "/api/claims/CLM-1002/sign-off",
         headers={"Authorization": f"Bearer {token_for(MARCUS)}"},
@@ -39,7 +40,7 @@ def test_marcus_cannot_sign_off_over_the_limit(anon, client, token_for):
 
 
 def test_dana_signs_off_and_the_payment_records_her(client):
-    client.post("/api/claims/CLM-1002/decision", json=APPROVE_1002)
+    approve(client, "CLM-1002", APPROVE_1002)
     signed = client.post("/api/claims/CLM-1002/sign-off")
     assert signed.status_code == 200
     assert signed.json()["sign_off"]["handler_name"] == "Dana Whitfield"

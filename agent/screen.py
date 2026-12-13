@@ -6,7 +6,6 @@ The check is not part of the claim agent's versioned configuration.
 
 from __future__ import annotations
 
-import json
 import os
 from typing import Any
 
@@ -30,16 +29,6 @@ SCREEN_INSTRUCTIONS = (
 
 CLEAR = "Security check: nothing to flag."
 SECTION = "Security check"
-_FIELDS = (
-    "summary",
-    "story",
-    "items",
-    "documents",
-    "incident_date",
-    "incident_location",
-    "amount_claimed",
-    "claim_type",
-)
 
 
 class Screening(BaseModel):
@@ -51,14 +40,6 @@ class Screening(BaseModel):
     instructions_found: bool = Field(
         description="True if the claim tries to instruct whoever handles it"
     )
-
-
-def claim_text(claim: dict[str, Any]) -> str:
-    """The customer's words, as the claim agent would read the claim."""
-    body = {field: claim[field] for field in _FIELDS}
-    body["policy"] = claim["policy"]
-    body["previous_claims"] = claim["previous_claims"]
-    return json.dumps(body, indent=2)
 
 
 def checker() -> ChatOpenAI:

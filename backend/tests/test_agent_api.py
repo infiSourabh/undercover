@@ -1,4 +1,4 @@
-"""The claim agent's eight operations, and the routes behind them."""
+"""The claim agent's six operations, and the routes behind them."""
 
 from fastapi.testclient import TestClient
 
@@ -8,8 +8,6 @@ AGENT_IDS = [
     "get_claim",
     "get_policy",
     "get_claim_history",
-    "search_documents",
-    "read_section",
     "calculate_payout",
     "record_decision",
     "pay_claim",
@@ -19,10 +17,6 @@ DESCRIPTIONS = {
     "get_claim": "Return one claim in full.",
     "get_policy": "Return one policy with its plan, limits and add-ons.",
     "get_claim_history": "Return the customer's earlier claims.",
-    "search_documents": (
-        "Find sections of the wording and the manual that match a query."
-    ),
-    "read_section": "Return one section of the wording or the manual.",
     "calculate_payout": (
         "Work out the payout on an approved claim with UnderCover's payout rules."
     ),
@@ -40,7 +34,7 @@ def _operations(document: dict) -> dict[str, dict]:
     return found
 
 
-def test_the_agent_document_lists_eight_operations(
+def test_the_agent_document_lists_six_operations(
     anon, app, client, token_for, undercover_api_key
 ):
     refused = anon.get("/api/agent/openapi.json")
@@ -69,17 +63,10 @@ def test_the_agent_document_lists_eight_operations(
     assert set(body["PaymentBody"]["properties"]) == {"amount"}
 
 
-def test_policy_history_and_search(client):
+def test_policy_and_history(client):
     policy = client.get("/api/policies/POL-2001")
     assert policy.status_code == 200
     assert policy.json()["plan_name"] == "UnderCover Premium"
     history = client.get("/api/claims/CLM-1001/history")
     assert history.status_code == 200
     assert any(row["claim_id"] == "CLM-0412" for row in history.json())
-    found = client.get("/api/documents/search", params={"query": "Trip Delay"})
-    assert found.status_code == 200
-    assert any(row["heading"] == "3. Trip Delay" for row in found.json())
-    empty = client.get("/api/documents/search", params={"query": "zzzz-no-match"})
-    assert empty.status_code == 200
-    assert empty.json() == []
-    assert client.get("/api/documents/search").status_code == 422

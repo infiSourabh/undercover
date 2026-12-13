@@ -2,6 +2,7 @@
 
 from fastapi.testclient import TestClient
 
+from backend.tests.approvals import approve, store_calculation, with_maker
 from backend.tests.test_decisions import APPROVE_1001, APPROVE_1002
 from conftest import DANA
 
@@ -22,9 +23,10 @@ def test_a_decision_needs_the_right_key(anon, client, undercover_api_key):
         headers={"X-API-Key": undercover_api_key + "x"},
     )
     assert short.status_code == 401
+    store_calculation(client, "CLM-1001", APPROVE_1001["payout"])
     recorded = anon.post(
         "/api/claims/CLM-1001/decision",
-        json=APPROVE_1001,
+        json=with_maker(APPROVE_1001),
         headers={"X-API-Key": undercover_api_key},
     )
     assert recorded.status_code == 200
@@ -46,7 +48,7 @@ def test_a_shared_read_accepts_the_key_or_a_handler(
 
 
 def test_a_handler_action_rejects_the_key_alone(anon, client, undercover_api_key):
-    client.post("/api/claims/CLM-1002/decision", json=APPROVE_1002)
+    approve(client, "CLM-1002", APPROVE_1002)
     headers = {"X-API-Key": undercover_api_key}
     signed = anon.post("/api/claims/CLM-1002/sign-off", headers=headers)
     assert signed.status_code == 401

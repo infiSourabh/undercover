@@ -77,11 +77,31 @@ export interface QueueClaim {
   payout: number | null;
 }
 
+export interface CalculationStep {
+  step: string;
+  amount: number;
+}
+
+export interface CalculationLine {
+  description: string;
+  amount: number;
+}
+
+export interface DecisionCalculation {
+  lines: CalculationLine[];
+  payout: number;
+  calculation: CalculationStep[];
+}
+
 export interface Decision {
   outcome: Outcome;
   payout: number;
   explanation: string;
   policy_section: string;
+  calculation?: DecisionCalculation | null;
+  decided_by?: string | null;
+  decided_at?: string | null;
+  manual_version?: string | null;
 }
 
 export interface SignOff {
@@ -166,6 +186,7 @@ export interface Claim {
   documents: ClaimDocument[];
   status: ClaimStatus;
   source_claim_id: string | null;
+  hold_reason?: string | null;
   customer_name: string;
   previous_claims: PreviousClaim[];
   policy: Policy;
@@ -182,8 +203,13 @@ export interface Handler {
   can_approve_over_limit: boolean;
 }
 
+export type ActivityKind =
+  "tool" | "lookup" | "memory_search" | "memory_save" | "refusal";
+
 export interface ActivityLine {
   message: string;
+  kind?: ActivityKind | null;
+  detail?: Record<string, unknown> | null;
 }
 
 export interface AllowedModel {

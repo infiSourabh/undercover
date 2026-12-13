@@ -1,4 +1,5 @@
 from backend import agent_service
+from backend.tests.approvals import approve
 from backend.tests.test_decisions import APPROVE_1001, APPROVE_1002
 
 
@@ -7,7 +8,7 @@ def test_sign_off_pays_without_calling_the_agent(monkeypatch, client):
     monkeypatch.setattr(
         agent_service.httpx, "post", lambda url, timeout: calls.append(url)
     )
-    client.post("/api/claims/CLM-1002/decision", json=APPROVE_1002)
+    approve(client, "CLM-1002", APPROVE_1002)
     signed = client.post("/api/claims/CLM-1002/sign-off")
     assert calls == []
     claim = signed.json()
@@ -38,7 +39,7 @@ def test_run_when_the_agent_is_down(monkeypatch, client):
 
 
 def test_run_on_decided_claim_rejected(client):
-    client.post("/api/claims/CLM-1001/decision", json=APPROVE_1001)
+    approve(client, "CLM-1001", APPROVE_1001)
     client.post("/api/claims/CLM-1001/payment", json={"amount": 420})
     response = client.post("/api/claims/CLM-1001/run", json={"thread_id": "t"})
     assert response.status_code == 409

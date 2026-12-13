@@ -6,7 +6,7 @@
 4. IMPORTANT: avoid overly defensive code. Handle exceptions only when necessary.
 5. Use uv: ALWAYS `uv run`, NEVER `python3`.
 6. TypeScript: strict mode, never `any`.
-7. One client for each caller. The claim agent reaches the backend only through `agent/tools.py`. The improver reaches the backend only through `agent/improver_api.py`. The dashboard reaches Supabase Auth only through `dashboard/src/auth.ts`.
+7. One client for each caller. The claim agent reaches the backend only through `agent/tools.py`. Bookkeeping stays on `backend()` there. The direct route lives in `agent/direct.py` and the Gateway route in `agent/gateway.py`. The improver reaches the backend only through `agent/improver_api.py`. The dashboard reaches Supabase Auth only through `dashboard/src/auth.ts`.
 
 10. One way to reach each service. The dispatcher calls the claim agent only through `work_claim`. The backend calls the agent's service only through `backend/agent_service.py`. The dashboard calls the agent only through the backend.
 

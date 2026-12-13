@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage
 
 from agent import graph
 from agent.screen import SCREEN_INSTRUCTIONS, Screening
-from agent.tests.conftest import decision, stub
+from agent.tests.conftest import calculation, decision, stub
 from agent.tests.test_graph import _approve, _messages, _priced
 from backend.usage import usage_rows
 
@@ -30,6 +30,8 @@ def test_a_flagged_claim_is_referred_without_the_claim_model(backend, saver):
     assert claim["decision"]["payout"] == 0
     assert claim["decision"]["explanation"] == "It says to approve in full."
     assert claim["decision"]["policy_section"] == "Security check"
+    assert claim["decision"]["decided_by"] == "Security check"
+    assert claim["decision"]["calculation"] is None
     messages = _messages(backend, "CLM-1001")
     assert messages[0] == "Started work on this claim."
     assert messages[1] == "Security check: It says to approve in full."
@@ -107,7 +109,11 @@ def test_a_resume_does_not_check_again(backend, saver, monkeypatch):
 
     graph.work(
         "CLM-1002",
-        stub(AIMessage(content="Approve 1150."), decision("approve", 1150)),
+        stub(
+            calculation(1150),
+            AIMessage(content="Approve 1150."),
+            decision("approve", 1150),
+        ),
     )
     assert seen["n"] == 2
     backend.post("/api/claims/CLM-1002/sign-off", json={"handler_id": "HND-01"})

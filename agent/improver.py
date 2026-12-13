@@ -64,9 +64,11 @@ def instructions() -> str:
     return (
         "Improve the claim agent's configuration so the held-out scores meet "
         "the objectives. Follow the recipe. A change never names a claim. "
-        "The claim agent works from its instructions, the policy wording and "
-        "the claims manual, the claim, the policy and the customer's earlier "
-        "claims, and its tools for searching and reading sections and working "
+        "The claim agent works from its instructions, the context layer's "
+        "definitions, plans, rules, reference data and documents, and its "
+        "memory of the customer. It reads the claim, the policy and the "
+        "customer's earlier claims, and it looks up terms, fields, plans, "
+        "rules, reference data and documents, searches that memory, and works "
         "out a payout.\n\n## Recipe\n" + current_recipe()
     )
 

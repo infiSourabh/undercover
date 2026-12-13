@@ -4,10 +4,13 @@ from typing import Any
 import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
+from langchain_core.tools import ToolException
 from langgraph.checkpoint.memory import InMemorySaver
 
+import agent.client as client_module
 from agent import graph, tools
 from agent.screen import Screening
+from context import library
 
 
 class StubModel(GenericFakeChatModel):
@@ -37,6 +40,25 @@ def call(tool: str, **args: Any) -> AIMessage:
     )
 
 
+def calculation(payout: float, deductible: float = 50) -> AIMessage:
+    """The recipe the suites use: one medical expense, plus the plan deductible."""
+    return call(
+        "calculate_payout",
+        benefit="emergency_medical",
+        lines=[
+            {
+                "description": "Emergency care",
+                "amount": payout + deductible,
+                "quantity": 1,
+                "kind": "expense",
+                "nights": 0,
+                "hours": 0,
+            }
+        ],
+        paid_by_others=0,
+    )
+
+
 def decision(outcome: str, payout: float) -> AIMessage:
     return call(
         "ClaimDecision",
@@ -45,6 +67,19 @@ def decision(outcome: str, payout: float) -> AIMessage:
         outcome=outcome,
         payout=payout,
     )
+
+
+@pytest.fixture(autouse=True)
+def context_stand_in(monkeypatch):
+    """Context answers come from the files, without a running MCP server."""
+
+    def invoke(_url: str, operation: str, arguments: dict) -> str:
+        try:
+            return str(getattr(library, operation)(**arguments))
+        except ValueError as exc:
+            raise ToolException(str(exc)) from exc
+
+    monkeypatch.setattr("agent.direct.invoke_context", invoke)
 
 
 @pytest.fixture(autouse=True)
@@ -63,6 +98,7 @@ def backend(monkeypatch, client):
     def fake_backend():
         yield client
 
+    monkeypatch.setattr(client_module, "backend", fake_backend)
     monkeypatch.setattr(tools, "backend", fake_backend)
     return client
 

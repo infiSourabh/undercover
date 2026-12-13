@@ -122,17 +122,6 @@ def list_section_headings(engine: Engine, name: str) -> list[str] | None:
     return [heading for heading, _text in _sections(_document(engine, name))]
 
 
-def search_documents(engine: Engine, query: str) -> list[dict[str, str]]:
-    """Return sections whose heading or text contains the query."""
-    folded = query.casefold()
-    found: list[dict[str, str]] = []
-    for name in ("wording", "manual"):
-        for heading, text in _sections(_document(engine, name)):
-            if folded in heading.casefold() or folded in text.casefold():
-                found.append({"name": name, "heading": heading, "text": text})
-    return found
-
-
 def claim_history(engine: Engine, claim_id: str) -> list[dict[str, Any]] | None:
     """Return the customer's earlier claims for this claim."""
     claim = get_claim(engine, claim_id)
@@ -141,14 +130,15 @@ def claim_history(engine: Engine, claim_id: str) -> list[dict[str, Any]] | None:
     return list(claim["previous_claims"])
 
 
-def read_section(engine: Engine, name: str, heading: str) -> str | None:
-    """Return one section of the wording or the manual."""
-    if name not in {"wording", "manual"}:
+def get_document(engine: Engine, name: str) -> dict[str, str] | None:
+    """Return one stored document and the version from its front matter."""
+    with engine.connect() as conn:
+        row = conn.execute(
+            select(documents).where(documents.c.name == name)
+        ).one_or_none()
+    if row is None:
         return None
-    for found, body in _sections(_document(engine, name)):
-        if found == heading:
-            return body
-    return None
+    return {"name": row.name, "body": row.body, "version": row.version}
 
 
 def _document(engine: Engine, name: str) -> str:
@@ -212,6 +202,10 @@ def get_claim(engine: Engine, claim_id: str) -> dict[str, Any] | None:
             decisions.c.payout,
             decisions.c.explanation,
             decisions.c.policy_section,
+            decisions.c.calculation,
+            decisions.c.decided_by,
+            decisions.c.decided_at,
+            decisions.c.manual_version,
             sign_offs.c.handler_id.label("sign_off_handler_id"),
             sign_offs.c.signed_off_at,
             signer.c.name.label("sign_off_handler_name"),
@@ -286,6 +280,12 @@ def _claim_from_row(row: Row, policy: dict[str, Any]) -> dict[str, Any]:
             "payout": row.payout,
             "explanation": row.explanation,
             "policy_section": row.policy_section,
+            "calculation": None
+            if row.calculation is None
+            else json.loads(row.calculation),
+            "decided_by": row.decided_by,
+            "decided_at": row.decided_at,
+            "manual_version": row.manual_version,
         }
     sign_off = None
     if row.sign_off_handler_id is not None:
@@ -317,6 +317,7 @@ def _claim_from_row(row: Row, policy: dict[str, Any]) -> dict[str, Any]:
         "documents": json.loads(row.documents),
         "status": row.status,
         "source_claim_id": row.source_claim_id,
+        "hold_reason": row.hold_reason,
         "thread_id": row.thread_id,
         "attempts": int(row.attempts),
         "customer_name": row.customer_name,

@@ -157,37 +157,68 @@ function DecisionPanel({ claim }: Readonly<{ claim: Claim }>) {
           the policy section it relied on.
         </p>
       ) : (
-        <>
-          <p className="outcome-line">
-            <span className={`pill ${decision.outcome}`}>
-              {outcomeLabel(decision.outcome)}
-            </span>
-            <span className="money">{usd(decision.payout)}</span>
-          </p>
-          <h4>Basis</h4>
-          <p className="basis">{decision.policy_section}</p>
-          <p>{decision.explanation}</p>
-          {claim.status === "waiting_for_sign_off" ? (
-            <p>
-              This payout is over $1,000. Payment waits until a handler signs
-              off.
-            </p>
-          ) : null}
-          {claim.sign_off !== null ? (
-            <p>
-              {claim.sign_off.handler_name} signed off on{" "}
-              {dateTime(claim.sign_off.signed_off_at)}.
-            </p>
-          ) : null}
-          {claim.payment !== null ? (
-            <p>
-              Paid <span className="money">{usd(claim.payment.amount)}</span> on{" "}
-              {dateTime(claim.payment.paid_at)}.
-            </p>
-          ) : null}
-        </>
+        <DecisionRecord claim={claim} decision={decision} />
       )}
     </section>
+  );
+}
+
+function DecisionRecord({
+  claim,
+  decision,
+}: Readonly<{ claim: Claim; decision: NonNullable<Claim["decision"]> }>) {
+  const steps = decision.calculation?.calculation ?? [];
+  const when = decision.decided_at ? dateTime(decision.decided_at) : "";
+  return (
+    <>
+      <p className="outcome-line">
+        <span className={`pill ${decision.outcome}`}>
+          {outcomeLabel(decision.outcome)}
+        </span>
+        <span className="money">{usd(decision.payout)}</span>
+      </p>
+      <h4>Basis</h4>
+      <p className="basis">{decision.policy_section}</p>
+      <p>{decision.explanation}</p>
+      {steps.map((line) => (
+        <p key={line.step} className="calculation">
+          {line.step} <span className="money">{usd(line.amount)}</span>
+        </p>
+      ))}
+      {decision.decided_by ? (
+        <p>
+          Decided by {decision.decided_by}
+          {when ? ` on ${when}` : ""}.
+        </p>
+      ) : null}
+      {decision.manual_version ? (
+        <p>Claims manual {decision.manual_version}.</p>
+      ) : null}
+      <HoldSentence claim={claim} />
+      {claim.sign_off !== null ? (
+        <p>
+          {claim.sign_off.handler_name} signed off on{" "}
+          {dateTime(claim.sign_off.signed_off_at)}.
+        </p>
+      ) : null}
+      {claim.payment !== null ? (
+        <p>
+          Paid <span className="money">{usd(claim.payment.amount)}</span> on{" "}
+          {dateTime(claim.payment.paid_at)}.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function HoldSentence({ claim }: Readonly<{ claim: Claim }>) {
+  if (claim.status !== "waiting_for_sign_off") return null;
+  return (
+    <p>
+      {claim.hold_reason === "gateway"
+        ? "The Gateway refused the payment."
+        : "This payout is over $1,000. Payment waits until a handler signs off."}
+    </p>
   );
 }
 
@@ -205,11 +236,56 @@ function AgentPanel({
       ) : (
         <ol className="activity">
           {activity.map((line, index) => (
-            <li key={`${String(index)}-${line.message}`}>{line.message}</li>
+            <li
+              key={`${String(index)}-${line.message}`}
+              className={line.kind === "refusal" ? "refusal" : undefined}
+            >
+              {line.message}
+            </li>
           ))}
         </ol>
       )}
+      <ContextUsed activity={activity} />
     </section>
+  );
+}
+
+function field(detail: ActivityLine["detail"], name: string): string {
+  const value = detail?.[name];
+  return typeof value === "string" ? value : "";
+}
+
+function ContextUsed({ activity }: Readonly<{ activity: ActivityLine[] }>) {
+  const groups = new Map<string, ActivityLine[]>();
+  for (const line of activity) {
+    const file = field(line.detail, "file");
+    if (line.kind !== "lookup" || file === "") continue;
+    const current = groups.get(file) ?? [];
+    current.push(line);
+    groups.set(file, current);
+  }
+  if (groups.size === 0) return null;
+  return (
+    <>
+      <h3>Context used</h3>
+      {[...groups.entries()].map(([file, lines]) => {
+        const detail = lines[0]?.detail ?? {};
+        return (
+          <div key={file} className="context-file">
+            <h4>{file}</h4>
+            <p>
+              {field(detail, "system")}. {field(detail, "owner")}. Reviewed{" "}
+              {field(detail, "reviewed")}.
+            </p>
+            <ul>
+              {lines.map((line) => (
+                <li key={line.message}>{field(line.detail, "subject")}</li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </>
   );
 }
 

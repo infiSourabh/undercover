@@ -31,6 +31,7 @@ DECLINE = {
     "payout": 0,
     "explanation": "Outside the cover.",
     "policy_section": "9. General exclusions",
+    "decided_by": "UnderCover Agent, configuration 1",
 }
 
 
@@ -49,7 +50,7 @@ def _keep(engine, keep: set[str]) -> None:
 
 def _decline_script(claim_id: str) -> list:
     return [
-        call("get_claim", claim_id=claim_id),
+        call("get_claim"),
         AIMessage(content="Decline."),
         decision("decline", 0),
     ]
@@ -190,7 +191,7 @@ def test_list_is_queue_claims_oldest_first_without_busy(backend, engine):
 def test_one_rate_limit_retries_the_same_attempt(backend, engine, saver):
     _keep(engine, {"CLM-1001"})
     model = stub(
-        call("get_claim", claim_id="CLM-1001"),
+        call("get_claim"),
         ModelRateLimitError("slow down"),
         AIMessage(content="Decline."),
         decision("decline", 0),
@@ -220,7 +221,7 @@ def test_a_lasting_rate_limit_leaves_the_claim_in_progress(backend, engine, save
         script=_decline_script("CLM-1005"),
         bad_id="CLM-1001",
         bad_script=[
-            call("get_claim", claim_id="CLM-1001"),
+            call("get_claim"),
             *[ModelRateLimitError("slow down") for _ in range(3)],
         ],
     )

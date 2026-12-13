@@ -10,7 +10,7 @@ UnderCover sells travel insurance on three plans: Economy, Premium and First. Ou
 
 We want an AI agent, the UnderCover Agent, to work the queue the way a handler does. For each claim it should:
 
-- read the claim, the customer's policy and claim history, and the sections of the policy wording and the claims manual that apply
+- read the claim, the customer's policy and claim history, and look up definitions, plans, rules, reference data and the sections of the policy wording and the claims manual in the context layer
 - approve, decline or refer the claim
 - work out the payout when it approves
 - explain the decision in two or three sentences, along with the relevant section of the policy
@@ -30,7 +30,7 @@ When the agent approves a payout over the approval limit, a setting that starts 
 - The improvement page, where a handler starts a round, approves a change, and sees whether it was kept.
 - Settings, including the approval limit, and who is signed in.
 - Each claim in full, with the agent's decision and its reasons.
-- What the agent is doing on a claim while it works, step by step, including the sections it read.
+- What the agent is doing on a claim while it works, step by step: a tool call, a context lookup, a memory search, a memory save and a refusal. The claim page groups the lookups by file, with that file's system, owner and review date, and the decision shows the calculation, who decided, when, and the claims manual version.
 - The claim agent's instructions, read only.
 
 ## Rules
