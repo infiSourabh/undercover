@@ -1,4 +1,6 @@
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -150,8 +152,19 @@ def test_the_service_refuses_to_start_without_the_key(monkeypatch, capsys):
     assert "UNDERCOVER_API_KEY is missing." in capsys.readouterr().err
 
 
+def _claim(claim_id: str) -> dict[str, str]:
+    return {"claim_id": claim_id, "thread_id": "t"}
+
+
 def test_service_resumes_and_runs(monkeypatch):
     worked: list[str] = []
+    monkeypatch.setattr(service, "_load_claim", _claim)
+    monkeypatch.setattr(graph, "is_paused", lambda claim: True)
+    monkeypatch.setattr(
+        graph,
+        "resume",
+        lambda claim, llm=None, screen=None: worked.append(claim["claim_id"]) or True,
+    )
     monkeypatch.setattr(
         graph, "work", lambda claim_id: worked.append(claim_id) or ("ok", "done")
     )
@@ -162,8 +175,37 @@ def test_service_resumes_and_runs(monkeypatch):
     for _ in range(100):
         if len(worked) == 2:
             break
-        __import__("time").sleep(0.01)
+        time.sleep(0.01)
     assert sorted(worked) == ["CLM-1002", "CLM-1003"]
+
+
+def test_resume_refuses_a_claim_that_is_not_paused(monkeypatch):
+    monkeypatch.setattr(service, "_load_claim", lambda claim_id: {"claim_id": claim_id})
+    monkeypatch.setattr(graph, "is_paused", lambda claim: False)
+    client = TestClient(service.app)
+    refused = client.post("/claims/CLM-1001/resume")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "This claim is not paused."
+
+
+def test_resume_runs_beside_a_dispatch_and_off_the_request(monkeypatch):
+    monkeypatch.setattr(service, "_load_claim", _claim)
+    monkeypatch.setattr(graph, "is_paused", lambda claim: True)
+    gate = threading.Event()
+    monkeypatch.setattr(
+        graph,
+        "resume",
+        lambda claim, llm=None, screen=None: gate.wait(2) or True,
+    )
+    assert service._claim_turn("dispatch")
+    client = TestClient(service.app)
+    started = time.perf_counter()
+    accepted = client.post("/claims/CLM-1002/resume")
+    elapsed = time.perf_counter() - started
+    gate.set()
+    service._release_turn()
+    assert accepted.status_code == 202
+    assert elapsed < 0.5
     paths = client.get("/openapi.json").json()["paths"]
     ids = {op["operationId"] for path in paths.values() for op in path.values()}
     assert ids == {

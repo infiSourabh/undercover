@@ -12,7 +12,7 @@ import os
 import time
 import uuid
 from functools import cache
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict, cast
 
 import httpx
 from langchain_core.exceptions import ModelRateLimitError, ModelTimeoutError
@@ -106,6 +106,8 @@ class ClaimState(TypedDict):
     model_calls: int
     decision: dict[str, Any]
     needs_sign_off: bool
+    is_copy: bool
+    held: bool
     signed_off_by: str
     signed_off_at: str
     run_id: str
@@ -215,20 +217,26 @@ def record(state: ClaimState):
         refusal = f"The claims system refused that decision: {detail}"
         return {"messages": [HumanMessage(refusal)], "decision": {}}
     response.raise_for_status()
-    status = response.json()["status"]
+    saved = response.json()
+    status = saved["status"]
     _stage(claim_id, f"recorded {state['decision']['outcome']}, {status}")
-    return {"needs_sign_off": status == "waiting_for_sign_off"}
+    return {
+        "needs_sign_off": status == "waiting_for_sign_off",
+        "is_copy": bool(saved.get("source_claim_id")),
+    }
 
 
 def sign_off(state: ClaimState):
-    """Wait for a handler to sign off on a payout over the limit."""
+    """Wait for a handler. A sign-off ends the work and saves the claim."""
     answer = interrupt(
         {"claim_id": state["claim_id"], "payout": state["decision"]["payout"]}
     )
     _activity(state["claim_id"], "Picked up the claim after the sign-off.")
+    remembered = remember(state)
     return {
         "signed_off_by": answer["handler_id"],
         "signed_off_at": answer["signed_off_at"],
+        **remembered,
     }
 
 
@@ -251,8 +259,9 @@ def pay(state: ClaimState):
         )
         with tools.backend() as client:
             client.post(f"/api/claims/{claim_id}/gateway-hold").raise_for_status()
-        return {}
+        return {"held": True}
     _stage(claim_id, f"paid {amount}")
+    return {"held": False}
 
 
 def after_agent(state: ClaimState):
@@ -265,18 +274,19 @@ def after_agent(state: ClaimState):
 
 
 def after_record(state: ClaimState):
-    """Remember a recorded decision, or send a refusal back to the model."""
+    """Pause for a sign-off, pay an approval, or send a refusal back."""
     if not state["decision"]:
         return "agent" if state["model_calls"] < MAX_MODEL_CALLS else END
+    if state["needs_sign_off"]:
+        return END if state["is_copy"] else "sign_off"
+    if state["decision"]["outcome"] == "approve":
+        return "pay"
     return "remember"
 
 
-def after_remember(state: ClaimState):
-    """Pay an approval, after a sign-off when the backend says it needs one."""
-    decision = state["decision"]
-    if decision["outcome"] != "approve":
-        return END
-    return "sign_off" if state["needs_sign_off"] else "pay"
+def after_pay(state: ClaimState):
+    """Pause when the Gateway refused the payment. Otherwise remember it."""
+    return "sign_off" if state["held"] else "remember"
 
 
 def remember(state: ClaimState):
@@ -389,10 +399,12 @@ def build_graph(
     builder.add_conditional_edges("agent", after_agent, ["tools", "decide", END])
     builder.add_edge("tools", "agent")
     builder.add_edge("decide", "record")
-    builder.add_conditional_edges("record", after_record, ["agent", "remember", END])
-    builder.add_conditional_edges("remember", after_remember, ["sign_off", "pay", END])
+    builder.add_conditional_edges(
+        "record", after_record, ["agent", "remember", "sign_off", "pay", END]
+    )
+    builder.add_edge("remember", END)
+    builder.add_conditional_edges("pay", after_pay, ["sign_off", "remember"])
     builder.add_edge("sign_off", END)
-    builder.add_edge("pay", END)
     return builder.compile(checkpointer=saver)
 
 
@@ -449,10 +461,35 @@ def run(
         "model_calls": 0,
         "decision": {},
         "needs_sign_off": False,
+        "is_copy": False,
+        "held": False,
         "run_id": run_id,
     }
     _invoke(compiled, start, tracing(claim_id, thread_id, run_id), claim_id, run_id)
     return thread_id
+
+
+class _UnreadModel:
+    """A model stand-in for reading a saved thread. It is never called."""
+
+    def bind_tools(self, chosen: list, **kwargs: Any) -> _UnreadModel:
+        del chosen, kwargs
+        return self
+
+    def with_structured_output(self, schema: Any, **kwargs: Any) -> _UnreadModel:
+        del schema, kwargs
+        return self
+
+
+def is_paused(claim: dict[str, Any]) -> bool:
+    """True when the claim's thread has an interrupt waiting for an answer."""
+    thread_id = claim.get("thread_id")
+    if not thread_id:
+        return False
+    claim_id = claim["claim_id"]
+    compiled = claim_graph(cast(BaseChatModel, _UnreadModel()), claim_id=claim_id)
+    state = compiled.get_state(tracing(claim_id, thread_id))
+    return bool(state.interrupts)
 
 
 def resume(

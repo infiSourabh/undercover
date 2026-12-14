@@ -10,7 +10,7 @@ from agent import graph
 from agent.memory import claim_note
 from agent.routing import bound, reset_route, set_route
 from agent.screen import Screening
-from agent.tests.conftest import decision, stub
+from agent.tests.conftest import calculation, decision, stub
 from agent.tools import search_memory
 
 
@@ -68,6 +68,26 @@ def test_a_recorded_decision_saves_both_messages(backend, saver, monkeypatch):
     assert claim["story"] not in agent.content
     assert isinstance(human.content, str)
     assert "documents" not in human.content.lower()
+
+
+def test_a_sign_off_resume_saves_the_claim(backend, saver, monkeypatch):
+    memory = Memory()
+    _store(monkeypatch, memory)
+    graph.work(
+        "CLM-1002",
+        stub(
+            calculation(1150),
+            AIMessage(content="Approve 1150."),
+            decision("approve", 1150),
+        ),
+    )
+    assert memory.saved == []
+    signed = backend.post("/api/claims/CLM-1002/sign-off")
+    assert graph.resume(signed.json(), stub()) is True
+    assert memory.saved
+    claim = backend.get("/api/claims/CLM-1002").json()
+    assert claim["status"] == "decided"
+    assert claim["payment"]["amount"] == 1150
 
 
 def test_a_referral_and_a_copy_and_no_memory_save_nothing(backend, saver, monkeypatch):

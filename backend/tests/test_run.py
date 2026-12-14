@@ -1,16 +1,20 @@
+import logging
+
+import httpx
+
 from backend import agent_service
 from backend.tests.approvals import approve
 from backend.tests.test_decisions import APPROVE_1001, APPROVE_1002
 
 
-def test_sign_off_pays_without_calling_the_agent(monkeypatch, client):
+def test_sign_off_pays_and_asks_the_agent_to_resume(monkeypatch, client):
     calls: list[str] = []
     monkeypatch.setattr(
         agent_service.httpx, "post", lambda url, timeout: calls.append(url)
     )
     approve(client, "CLM-1002", APPROVE_1002)
     signed = client.post("/api/claims/CLM-1002/sign-off")
-    assert calls == []
+    assert calls == ["http://127.0.0.1:9/claims/CLM-1002/resume"]
     claim = signed.json()
     assert claim["status"] == "decided"
     assert claim["payment"]["amount"] == 1150
@@ -19,6 +23,19 @@ def test_sign_off_pays_without_calling_the_agent(monkeypatch, client):
     assert again.status_code == 409
     still = client.get("/api/claims/CLM-1002").json()
     assert still["payment"]["paid_at"] == claim["payment"]["paid_at"]
+
+
+def test_sign_off_stands_when_the_agent_cannot_be_reached(monkeypatch, client, caplog):
+    def down(url, timeout):
+        raise httpx.TimeoutException("timed out")
+
+    monkeypatch.setattr(agent_service.httpx, "post", down)
+    approve(client, "CLM-1002", APPROVE_1002)
+    with caplog.at_level(logging.WARNING):
+        signed = client.post("/api/claims/CLM-1002/sign-off")
+    assert signed.status_code == 200
+    assert signed.json()["payment"]["amount"] == 1150
+    assert "could not be reached" in caplog.text.lower()
 
 
 def test_run_asks_the_agent(monkeypatch, client):

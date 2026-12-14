@@ -132,9 +132,21 @@ def _start_run(body: dict[str, Any], what: str) -> dict[str, str]:
     return {"status": "accepted"}
 
 
+def _load_claim(claim_id: str) -> dict[str, Any]:
+    with tools.backend() as client:
+        response = client.get(f"/api/claims/{claim_id}")
+        response.raise_for_status()
+        return response.json()
+
+
 def _work(claim_id: str) -> None:
     with _locks[claim_id]:
         print(graph.work(claim_id)[0], flush=True)
+
+
+def _resume_claim(claim_id: str) -> None:
+    with _locks[claim_id]:
+        print(graph.resume(_load_claim(claim_id)), flush=True)
 
 
 def _start(claim_id: str) -> dict[str, str]:
@@ -156,8 +168,11 @@ def run_claim(claim_id: str) -> dict[str, str]:
 
 @app.post("/claims/{claim_id}/resume", operation_id="resume_claim", status_code=202)
 def resume_claim(claim_id: str) -> dict[str, str]:
-    """Carry on a claim's thread after a handler's sign-off."""
-    return _start(claim_id)
+    """Resume a paused claim. A claim that is not paused is refused."""
+    if not graph.is_paused(_load_claim(claim_id)):
+        raise HTTPException(status_code=409, detail="This claim is not paused.")
+    threading.Thread(target=_resume_claim, args=(claim_id,), daemon=True).start()
+    return {"status": "accepted"}
 
 
 @app.post("/dispatches", operation_id="start_dispatch", status_code=202)

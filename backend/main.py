@@ -25,7 +25,7 @@ from backend.actions import (
     usd,
 )
 from backend.actions import decide as store_decide
-from backend.agent_service import ask_agent, request_run
+from backend.agent_service import ask_agent, notify_agent, request_run
 from backend.auth import (
     guard_request,
     jwks_client,
@@ -387,7 +387,9 @@ def read_policy(policy_id: str, request: Request) -> dict[str, Any]:
 def sign_off_claim(claim_id: str, request: Request) -> dict[str, Any]:
     """Record the signed-in handler's sign-off and pay the approved payout."""
     handler = require_senior(request)
-    return _call(sign_off, _db(request), claim_id, handler["handler_id"])
+    claim = _call(sign_off, _db(request), claim_id, handler["handler_id"])
+    notify_agent(claim_id)
+    return claim
 
 
 @router.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")

@@ -75,6 +75,9 @@ def test_over_limit_pauses_then_sign_off_pays_once(backend, saver, monkeypatch):
         {"configurable": {"thread_id": claim["thread_id"]}}
     )
     assert state.next == ("sign_off",)
+    assert state.interrupts
+    assert graph.is_paused(claim)
+    assert graph.is_paused({"claim_id": "CLM-1002"}) is False
     assert "1000" not in Path(graph.__file__).read_text()
 
     signed = backend.post(

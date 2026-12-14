@@ -198,6 +198,10 @@ def test_gateway_payment_refusal_waits_for_sign_off(backend, saver, monkeypatch)
     assert claim["status"] == "waiting_for_sign_off"
     assert claim["hold_reason"] == "gateway"
     assert claim["payment"] is None
+    paused = graph.claim_graph(stub()).get_state(
+        {"configurable": {"thread_id": claim["thread_id"]}}
+    )
+    assert paused.interrupts
     messages = [
         row["message"] for row in backend.get("/api/claims/CLM-1001/activity").json()
     ]

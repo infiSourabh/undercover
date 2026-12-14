@@ -133,7 +133,7 @@ test("an under-limit approval paid by the agent shows decided", async ({
   await expect(page.getByText(/^Paid \$420\.00 on /)).toBeVisible();
 });
 
-test("a sign-off pays the claim without calling the agent", async ({
+test("a sign-off pays the claim and asks the agent to resume", async ({
   page,
   request,
 }) => {
@@ -146,7 +146,7 @@ test("a sign-off pays the claim without calling the agent", async ({
   await expect(page.getByText(/Dana Whitfield signed off on /)).toBeVisible();
   const response = await request.get("http://127.0.0.1:8003/calls");
   const calls = (await response.json()) as { path: string }[];
-  expect(calls.some((call) => call.path.includes("resume"))).toBe(false);
+  expect(calls.some((call) => call.path.includes("resume"))).toBe(true);
 });
 
 test("a claim shows the section the agent read", async ({ page, request }) => {
