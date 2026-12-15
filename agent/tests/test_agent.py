@@ -179,6 +179,34 @@ def test_service_resumes_and_runs(monkeypatch):
     assert sorted(worked) == ["CLM-1002", "CLM-1003"]
 
 
+def test_a_resume_reports_while_it_works(monkeypatch):
+    reported: list[str] = []
+
+    def report(claim_id: str) -> None:
+        reported.append(claim_id)
+
+    monkeypatch.setattr(service, "_report", report)
+    service._while_working("CLM-1002", lambda: time.sleep(0.05), 0.01)
+    assert "CLM-1002" in reported
+
+
+def test_resume_refuses_a_sent_back_claim_someone_else_took(monkeypatch):
+    def sent_back(claim_id: str) -> dict[str, str]:
+        return {"claim_id": claim_id, "status": "sent_back", "thread_id": "t"}
+
+    monkeypatch.setattr(service, "_load_claim", sent_back)
+    monkeypatch.setattr(graph, "is_paused", lambda claim: True)
+    monkeypatch.setattr(
+        service,
+        "_take",
+        lambda claim_id: "This claim is not waiting to be taken.",
+    )
+    client = TestClient(service.app)
+    refused = client.post("/claims/CLM-1002/resume")
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "This claim is not waiting to be taken."
+
+
 def test_resume_refuses_a_claim_that_is_not_paused(monkeypatch):
     monkeypatch.setattr(service, "_load_claim", lambda claim_id: {"claim_id": claim_id})
     monkeypatch.setattr(graph, "is_paused", lambda claim: False)

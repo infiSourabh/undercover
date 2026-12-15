@@ -20,6 +20,7 @@ from backend.db import (
     payments,
     plans,
     policies,
+    returned_decisions,
     settings,
     sign_offs,
 )
@@ -232,7 +233,46 @@ def get_claim(engine: Engine, claim_id: str) -> dict[str, Any] | None:
         if row is None:
             return None
         policy = _policy_from_row(row, _add_ons(conn, json.loads(row.add_ons)))
-    return _claim_from_row(row, policy)
+        returned = _returned_decisions(conn, claim_id)
+    claim = _claim_from_row(row, policy)
+    claim["returned"] = returned
+    return claim
+
+
+def _returned_decisions(conn: Connection, claim_id: str) -> list[dict[str, Any]]:
+    """Decisions a handler sent back, oldest first."""
+    sender = handlers.alias("sender")
+    rows = conn.execute(
+        select(
+            returned_decisions,
+            sender.c.name.label("handler_name"),
+        )
+        .select_from(returned_decisions)
+        .join(sender, sender.c.handler_id == returned_decisions.c.handler_id)
+        .where(returned_decisions.c.claim_id == claim_id)
+        .order_by(returned_decisions.c.id)
+    )
+    found = []
+    for row in rows:
+        found.append(
+            {
+                "outcome": row.outcome,
+                "payout": row.payout,
+                "explanation": row.explanation,
+                "policy_section": row.policy_section,
+                "calculation": None
+                if row.calculation is None
+                else json.loads(row.calculation),
+                "decided_by": row.decided_by,
+                "decided_at": row.decided_at,
+                "manual_version": row.manual_version,
+                "note": row.note,
+                "handler_id": row.handler_id,
+                "handler_name": row.handler_name,
+                "returned_at": row.returned_at,
+            }
+        )
+    return found
 
 
 def _add_ons(conn: Connection, ids: list[str]) -> list[dict[str, Any]]:

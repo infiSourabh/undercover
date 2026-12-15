@@ -18,10 +18,13 @@ from backend.actions import (
     list_activity,
     pay,
     record_activity,
+    report_progress,
     save_calculation,
+    send_back,
     set_status,
     sign_off,
     start_claim,
+    take_claim,
     usd,
 )
 from backend.actions import decide as store_decide
@@ -83,6 +86,7 @@ from backend.usage import record_time, record_usage
 from backend.versions import get_configuration, list_configurations
 
 router = APIRouter()
+_NOTE_LIMIT = 1000
 
 AGENT_OPERATIONS = (
     "get_claim",
@@ -104,6 +108,15 @@ class DecisionBody(BaseModel):
 
 class PaymentBody(BaseModel):
     amount: float
+
+
+class NoteBody(BaseModel):
+    note: str
+
+
+class ProgressBody(BaseModel):
+    kind: Literal["claim"]
+    subject_id: str
 
 
 class ActivityBody(BaseModel):
@@ -390,6 +403,35 @@ def sign_off_claim(claim_id: str, request: Request) -> dict[str, Any]:
     claim = _call(sign_off, _db(request), claim_id, handler["handler_id"])
     notify_agent(claim_id)
     return claim
+
+
+@router.post("/api/claims/{claim_id}/send-back", operation_id="send_back_claim")
+def send_back_claim(claim_id: str, body: NoteBody, request: Request) -> dict[str, Any]:
+    """Send the decision back. The claim stays sent back if the agent is down."""
+    note = body.note.strip()
+    if not note:
+        raise HTTPException(status_code=422, detail="The note is required.")
+    if len(note) > _NOTE_LIMIT:
+        raise HTTPException(
+            status_code=422, detail="The note is at most 1,000 characters."
+        )
+    handler = require_senior(request)
+    claim = _call(send_back, _db(request), claim_id, handler["handler_id"], note)
+    notify_agent(claim_id)
+    return claim
+
+
+@router.post("/api/claims/{claim_id}/take", operation_id="take_claim")
+def post_take(claim_id: str, request: Request) -> dict[str, Any]:
+    """Take a sent-back claim. The second caller is refused."""
+    return _call(take_claim, _db(request), claim_id)
+
+
+@router.post("/api/progress", operation_id="report_progress")
+def post_progress(body: ProgressBody, request: Request) -> dict[str, str]:
+    """Record that work on a claim is still in hand."""
+    _call(report_progress, _db(request), body.kind, body.subject_id)
+    return {"kind": body.kind, "subject_id": body.subject_id}
 
 
 @router.post("/api/claims/{claim_id}/payment", operation_id="pay_claim")

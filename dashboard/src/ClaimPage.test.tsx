@@ -109,6 +109,7 @@ it("shows no sign-off control on an evaluation copy", async () => {
   renderClaim("EV-abcdef01");
   expect(await screen.findByText(/over \$1,000/)).toBeDefined();
   expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Send back" })).toBeNull();
 });
 
 it("tells Marcus he cannot sign off a payout over the limit", async () => {
@@ -127,6 +128,7 @@ it("tells Marcus he cannot sign off a payout over the limit", async () => {
     await screen.findByText("You can't sign off a payout over the limit."),
   ).toBeDefined();
   expect(screen.queryByRole("button", { name: "Sign off" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Send back" })).toBeNull();
   expect(screen.queryByLabelText("Handler")).toBeNull();
 });
 
@@ -192,6 +194,66 @@ function lookup(file: string, subject: string, owner: string) {
     },
   };
 }
+
+it("sends a decision back and shows the note beside the decision", async () => {
+  let current: Claim = claim1002;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      const method = init?.method ?? "GET";
+      if (method === "POST" && url.includes("send-back")) {
+        current = {
+          ...claim1002,
+          status: "sent_back",
+          decision: null,
+          returned: [
+            {
+              outcome: "approve",
+              payout: 1150,
+              explanation: "Approved over the handler limit.",
+              note: "Check the receipt.",
+              handler_name: "Dana Whitfield",
+              returned_at: "2026-11-26T14:05:00+00:00",
+            },
+          ],
+        };
+        return jsonResponse(current);
+      }
+      if (url.endsWith("/activity")) {
+        return jsonResponse([
+          {
+            message:
+              "Dana Whitfield sent the decision back: Check the receipt.",
+          },
+        ]);
+      }
+      if (url.includes("/handlers")) return jsonResponse(handlers);
+      return jsonResponse(current);
+    }),
+  );
+  renderClaim("CLM-1002");
+  expect(
+    await screen.findByRole("button", { name: "Send back" }),
+  ).toBeDefined();
+  expect(screen.getByRole("button", { name: "Sign off" })).toBeDefined();
+  fireEvent.change(screen.getByLabelText("Note"), {
+    target: { value: "Check the receipt." },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send back" }));
+  expect(
+    await screen.findByText("This claim is waiting for the next dispatch."),
+  ).toBeDefined();
+  expect(screen.getByText("Check the receipt.")).toBeDefined();
+  expect(
+    screen.getByText(/Dana Whitfield sent this back on Nov 26, 2026/),
+  ).toBeDefined();
+  expect(
+    screen.getByText(
+      "Dana Whitfield sent the decision back: Check the receipt.",
+    ),
+  ).toBeDefined();
+});
 
 it("shows a tool call, a lookup, a memory search, a memory save and a refusal", async () => {
   vi.stubGlobal(

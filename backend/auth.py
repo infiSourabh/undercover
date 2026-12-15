@@ -112,7 +112,7 @@ def _claim_action(method: str, path: str) -> bool:
     return (
         method == "POST"
         and path.startswith("/api/claims/")
-        and path.endswith(("/sign-off", "/run"))
+        and path.endswith(("/sign-off", "/run", "/send-back"))
     )
 
 

@@ -105,6 +105,51 @@ def test_over_limit_pauses_then_sign_off_pays_once(backend, saver, monkeypatch):
     assert _messages(backend, "CLM-1002").count("Paid $1,150.00.") == 1
 
 
+def _state(claim):
+    compiled = graph.claim_graph(stub())
+    return compiled.get_state({"configurable": {"thread_id": claim["thread_id"]}})
+
+
+def test_a_note_sends_the_claim_back_and_a_dispatch_resumes_it(backend, saver):
+    graph.work("CLM-1002", stub(*_approve(1150)))
+    first = backend.post(
+        "/api/claims/CLM-1002/send-back", json={"note": "Look at the receipt."}
+    )
+    assert first.status_code == 200
+    assert first.json()["status"] == "sent_back"
+    held = graph.resume(first.json(), stub(*_approve(1150)))
+    assert held is True
+    waiting = backend.get("/api/claims/CLM-1002").json()
+    assert waiting["status"] == "waiting_for_sign_off"
+    assert _state(waiting).interrupts
+    second = backend.post(
+        "/api/claims/CLM-1002/send-back", json={"note": "The receipt is still short."}
+    )
+    assert len(second.json()["returned"]) == 2
+    before = _state(second.json()).values["model_calls"]
+    attempts = second.json()["attempts"]
+    line, _todo = graph.work("CLM-1002", stub(*_approve(420)))
+    claim = backend.get("/api/claims/CLM-1002").json()
+    assert line == "CLM-1002 approve $420.00"
+    assert claim["status"] == "decided"
+    assert claim["payment"]["amount"] == 420
+    assert claim["attempts"] == attempts
+    assert _state(claim).values["model_calls"] == before
+    texts = [
+        message.content
+        for message in _state(claim).values["messages"]
+        if isinstance(message.content, str)
+    ]
+    joined = "\n".join(texts)
+    assert "Dana Whitfield" in joined
+    assert "senior handler's review" in joined
+    assert "Look at the receipt." in joined
+    assert "The receipt is still short." in joined
+    instructions = Path("backend/instructions_claim.md").read_text(encoding="utf-8")
+    assert "sends the decision back with a note" in instructions
+    assert "senior handler's review" not in instructions
+
+
 def test_stopped_claim_carries_on_from_its_last_step(backend, saver):
     replies = _approve(420)
     with pytest.raises(KeyboardInterrupt):

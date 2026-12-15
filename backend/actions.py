@@ -16,6 +16,7 @@ from backend.db import (
     documents,
     handlers,
     payments,
+    returned_decisions,
     settings,
     sign_offs,
 )
@@ -300,6 +301,13 @@ def sign_off(engine: Engine, claim_id: str, handler_id: str) -> dict[str, Any]:
             )
         payout = float(decision.payout)
         signed_at = now()
+        _move(
+            conn,
+            claim_id,
+            "waiting_for_sign_off",
+            "This claim is not waiting for sign-off.",
+            status="decided",
+        )
         conn.execute(
             insert(sign_offs).values(
                 claim_id=claim_id, handler_id=handler_id, signed_off_at=signed_at
@@ -314,10 +322,103 @@ def sign_off(engine: Engine, claim_id: str, handler_id: str) -> dict[str, Any]:
                 signed_off_at=signed_at,
             )
         )
-        _set_status(conn, claim_id, "decided")
         _append(conn, claim_id, f"{handler.name} signed off.")
         _append(conn, claim_id, f"Paid {usd(payout)}.")
     return _saved_claim(engine, claim_id)
+
+
+def _move(
+    conn: Connection, claim_id: str, expected: str, message: str, **values: Any
+) -> None:
+    """Update a claim only while it still has the expected status."""
+    updated = conn.execute(
+        update(claims)
+        .where(claims.c.claim_id == claim_id)
+        .where(claims.c.status == expected)
+        .values(**values)
+    )
+    if updated.rowcount != 1:
+        raise StoreError(409, message)
+
+
+def send_back(
+    engine: Engine, claim_id: str, handler_id: str, note: str
+) -> dict[str, Any]:
+    """Keep the decision with the note and send the claim back to the queue."""
+    with engine.begin() as conn:
+        claim = _claim_row(conn, claim_id)
+        if claim.source_claim_id is not None:
+            raise StoreError(409, "An evaluation copy can't be signed off.")
+        handler = conn.execute(
+            select(handlers).where(handlers.c.handler_id == handler_id)
+        ).first()
+        if handler is None:
+            raise StoreError(404, f"Handler {handler_id} not found.")
+        decision = _one(conn, decisions, claim_id)
+        error = _sign_off_error(
+            decision,
+            _one(conn, sign_offs, claim_id),
+            handler,
+            _bound(decision),
+            claim.hold_reason == "gateway",
+        )
+        if error or decision is None:
+            raise StoreError(
+                409, error or "Sign-off needs an approved payout over the limit."
+            )
+        _move(
+            conn,
+            claim_id,
+            "waiting_for_sign_off",
+            "This claim is not waiting for sign-off.",
+            status="sent_back",
+        )
+        conn.execute(
+            insert(returned_decisions).values(
+                claim_id=claim_id,
+                outcome=decision.outcome,
+                payout=decision.payout,
+                explanation=decision.explanation,
+                policy_section=decision.policy_section,
+                calculation=decision.calculation,
+                decided_by=decision.decided_by,
+                decided_at=decision.decided_at,
+                manual_version=decision.manual_version,
+                note=note,
+                handler_id=handler_id,
+                returned_at=now(),
+            )
+        )
+        conn.execute(delete(decisions).where(decisions.c.claim_id == claim_id))
+        _append(conn, claim_id, f"{handler.name} sent the decision back: {note}")
+    return _saved_claim(engine, claim_id)
+
+
+def take_claim(engine: Engine, claim_id: str) -> dict[str, Any]:
+    """Take a sent-back claim. Only the first caller gets it."""
+    with engine.begin() as conn:
+        _claim_row(conn, claim_id)
+        _move(
+            conn,
+            claim_id,
+            "sent_back",
+            "This claim is not waiting to be taken.",
+            status="in_progress",
+            heard_at=now(),
+        )
+    return _saved_claim(engine, claim_id)
+
+
+def report_progress(engine: Engine, kind: str, subject_id: str) -> None:
+    """Record that a resume is still working this claim."""
+    if kind != "claim":
+        raise StoreError(422, "Only a claim can be reported.")
+    with engine.begin() as conn:
+        updated = conn.execute(
+            update(claims).where(claims.c.claim_id == subject_id).values(heard_at=now())
+        )
+        if updated.rowcount != 1:
+            raise StoreError(404, f"Claim {subject_id} not found.")
 
 
 def hold_for_gateway(engine: Engine, claim_id: str) -> dict[str, Any]:

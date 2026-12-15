@@ -45,6 +45,16 @@ function queueFetch(claims: unknown) {
   });
 }
 
+it("lists a sent-back claim as Sent back", async () => {
+  vi.stubGlobal(
+    "fetch",
+    queueFetch([{ ...queueClaim, claim_id: "CLM-1006", status: "sent_back" }]),
+  );
+  renderApp("/");
+  expect(await screen.findByText("CLM-1006")).toBeDefined();
+  expect(screen.getAllByText("Sent back").length).toBeGreaterThan(0);
+});
+
 it("shows the queue with a waiting claim", async () => {
   vi.stubGlobal("fetch", queueFetch([queueClaim]));
   renderApp("/");

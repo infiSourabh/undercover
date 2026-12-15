@@ -10,7 +10,7 @@ import {
   statusLabel,
   usd,
 } from "./format";
-import type { ActivityLine, Claim, Handler } from "./types";
+import type { ActivityLine, Claim, Handler, ReturnedDecision } from "./types";
 
 export function ClaimPage() {
   const { claimId } = useParams();
@@ -159,7 +159,42 @@ function DecisionPanel({ claim }: Readonly<{ claim: Claim }>) {
       ) : (
         <DecisionRecord claim={claim} decision={decision} />
       )}
+      <ReturnedDecisions claim={claim} />
     </section>
+  );
+}
+
+function ReturnedDecisions({ claim }: Readonly<{ claim: Claim }>) {
+  const returned = claim.returned ?? [];
+  if (returned.length === 0) return null;
+  return (
+    <>
+      <h3>Sent back</h3>
+      {returned.map((item) => (
+        <ReturnedDecisionView
+          key={`${item.returned_at}-${item.note}`}
+          item={item}
+        />
+      ))}
+    </>
+  );
+}
+
+function ReturnedDecisionView({ item }: Readonly<{ item: ReturnedDecision }>) {
+  return (
+    <div>
+      <p className="outcome-line">
+        <span className={`pill ${item.outcome}`}>
+          {outcomeLabel(item.outcome)}
+        </span>
+        <span className="money">{usd(item.payout)}</span>
+      </p>
+      <p>{item.explanation}</p>
+      <p>
+        {item.handler_name} sent this back on {dateTime(item.returned_at)}.
+      </p>
+      <p>{item.note}</p>
+    </div>
   );
 }
 
@@ -298,12 +333,14 @@ function ClaimActions({
   canSignOff: boolean;
   onReload: () => void;
 }>) {
+  const [note, setNote] = useState("");
   const waiting =
     claim.status === "waiting" ||
     claim.status === "in_progress" ||
     claim.status === "left_for_handler";
   const needsSignOff =
     claim.status === "waiting_for_sign_off" && claim.source_claim_id === null;
+  const sentBack = claim.status === "sent_back";
 
   async function work() {
     await postJson(`/api/claims/${claim.claim_id}/run`, {
@@ -317,7 +354,12 @@ function ClaimActions({
     onReload();
   }
 
-  if (!waiting && !needsSignOff) {
+  async function sendBack() {
+    await postJson(`/api/claims/${claim.claim_id}/send-back`, { note });
+    onReload();
+  }
+
+  if (!waiting && !needsSignOff && !sentBack) {
     return null;
   }
 
@@ -330,17 +372,37 @@ function ClaimActions({
         </button>
       ) : null}
       {needsSignOff && canSignOff ? (
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => void signOff()}
-        >
-          Sign off
-        </button>
+        <>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => void signOff()}
+          >
+            Sign off
+          </button>
+          <label>
+            Note
+            <textarea
+              value={note}
+              maxLength={1000}
+              onChange={(event) => {
+                setNote(event.target.value);
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={note.trim() === ""}
+            onClick={() => void sendBack()}
+          >
+            Send back
+          </button>
+        </>
       ) : null}
       {needsSignOff && !canSignOff ? (
         <p>You can't sign off a payout over the limit.</p>
       ) : null}
+      {sentBack ? <p>This claim is waiting for the next dispatch.</p> : null}
     </section>
   );
 }

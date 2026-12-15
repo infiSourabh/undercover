@@ -144,9 +144,49 @@ def _work(claim_id: str) -> None:
         print(graph.work(claim_id)[0], flush=True)
 
 
+def _report(claim_id: str) -> None:
+    with tools.backend() as client:
+        client.post(
+            "/api/progress",
+            json={"kind": "claim", "subject_id": claim_id},
+        ).raise_for_status()
+
+
+def _while_working(claim_id: str, work, interval: float = 60) -> None:
+    """Run work, and report the claim is still in hand until work ends."""
+    stop = threading.Event()
+
+    def beat() -> None:
+        while not stop.wait(interval):
+            try:
+                _report(claim_id)
+            except httpx.HTTPError as exc:
+                logger.warning("Could not report %s: %s", claim_id, exc)
+
+    threading.Thread(target=beat, daemon=True).start()
+    try:
+        work()
+    finally:
+        stop.set()
+
+
+def _take(claim_id: str) -> str | None:
+    """Take a sent-back claim. The refusal reason, or None when this caller got it."""
+    with tools.backend() as client:
+        response = client.post(f"/api/claims/{claim_id}/take")
+    if response.status_code == httpx.codes.CONFLICT:
+        return str(response.json()["detail"])
+    response.raise_for_status()
+    return None
+
+
 def _resume_claim(claim_id: str) -> None:
     with _locks[claim_id]:
-        print(graph.resume(_load_claim(claim_id)), flush=True)
+
+        def work() -> None:
+            print(graph.resume(_load_claim(claim_id)), flush=True)
+
+        _while_working(claim_id, work)
 
 
 def _start(claim_id: str) -> dict[str, str]:
@@ -169,8 +209,13 @@ def run_claim(claim_id: str) -> dict[str, str]:
 @app.post("/claims/{claim_id}/resume", operation_id="resume_claim", status_code=202)
 def resume_claim(claim_id: str) -> dict[str, str]:
     """Resume a paused claim. A claim that is not paused is refused."""
-    if not graph.is_paused(_load_claim(claim_id)):
+    claim = _load_claim(claim_id)
+    if not graph.is_paused(claim):
         raise HTTPException(status_code=409, detail="This claim is not paused.")
+    if claim.get("status") == "sent_back":
+        reason = _take(claim_id)
+        if reason:
+            raise HTTPException(status_code=409, detail=reason)
     threading.Thread(target=_resume_claim, args=(claim_id,), daemon=True).start()
     return {"status": "accepted"}
 

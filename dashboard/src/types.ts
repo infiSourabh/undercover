@@ -2,6 +2,7 @@ export type ClaimStatus =
   | "waiting"
   | "in_progress"
   | "waiting_for_sign_off"
+  | "sent_back"
   | "decided"
   | "left_for_handler";
 
@@ -171,6 +172,15 @@ export interface Policy {
   limits: PolicyLimits;
 }
 
+export interface ReturnedDecision {
+  outcome: Outcome;
+  payout: number;
+  explanation: string;
+  note: string;
+  handler_name: string;
+  returned_at: string;
+}
+
 export interface Claim {
   claim_id: string;
   policy_id: string;
@@ -193,6 +203,7 @@ export interface Claim {
   decision: Decision | null;
   sign_off: SignOff | null;
   payment: Payment | null;
+  returned?: ReturnedDecision[];
 }
 
 export interface Handler {

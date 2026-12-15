@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Connection, Engine, and_, delete, func, insert, select, update
@@ -28,7 +28,8 @@ from backend.score import summarize
 from backend.store import get_claim
 from backend.usage import time_total, usage_total
 
-QUEUE_STATUSES = ("in_progress", "waiting")
+QUEUE_STATUSES = ("in_progress", "waiting", "sent_back")
+FRESH = timedelta(minutes=5)
 
 
 def create_run(
@@ -77,12 +78,27 @@ def list_run_claims(engine: Engine, run_id: str) -> list[dict[str, str]]:
             )
         else:
             rows = conn.execute(
-                select(claims.c.claim_id, claims.c.status)
+                select(claims.c.claim_id, claims.c.status, claims.c.heard_at)
                 .where(claims.c.in_queue.is_(True))
                 .where(claims.c.status.in_(QUEUE_STATUSES))
                 .order_by(claims.c.submitted_on, claims.c.claim_id)
             )
+            return [
+                {"claim_id": row.claim_id, "status": row.status}
+                for row in rows
+                if not _still_heard(row)
+            ]
     return [{"claim_id": row.claim_id, "status": row.status} for row in rows]
+
+
+def _still_heard(row: Any) -> bool:
+    """True when an in-progress claim was heard from in the last five minutes."""
+    if row.status != "in_progress" or not row.heard_at:
+        return False
+    heard = datetime.fromisoformat(row.heard_at)
+    if heard.tzinfo is None:
+        heard = heard.replace(tzinfo=UTC)
+    return datetime.now(UTC) - heard < FRESH
 
 
 def add_run_claims(engine: Engine, run_id: str, claim_ids: list[str]) -> dict[str, Any]:

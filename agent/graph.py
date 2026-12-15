@@ -108,6 +108,7 @@ class ClaimState(TypedDict):
     needs_sign_off: bool
     is_copy: bool
     held: bool
+    sent_back: bool
     signed_off_by: str
     signed_off_at: str
     run_id: str
@@ -226,16 +227,40 @@ def record(state: ClaimState):
     }
 
 
+def _review(handler_name: str, note: str) -> str:
+    """The handler's note, as a message the model must check against the wording."""
+    return (
+        f"{handler_name} sent this decision back. "
+        "The note is a senior handler's review. "
+        "Check it against the policy wording and the claims manual, "
+        "as you check everything else. "
+        "When the wording does not support what the note asks, "
+        "refer the claim to a handler and give the reason. "
+        f"The note: {note}"
+    )
+
+
 def sign_off(state: ClaimState):
-    """Wait for a handler. A sign-off ends the work and saves the claim."""
+    """Wait for a handler. A note sends the claim back; a sign-off ends it."""
     answer = interrupt(
         {"claim_id": state["claim_id"], "payout": state["decision"]["payout"]}
     )
+    if answer.get("note"):
+        message = HumanMessage(_review(answer["handler_name"], answer["note"]))
+        return {
+            "messages": [message],
+            "decision": {},
+            "model_calls": 0,
+            "sent_back": True,
+            "needs_sign_off": False,
+            "held": False,
+        }
     _activity(state["claim_id"], "Picked up the claim after the sign-off.")
     remembered = remember(state)
     return {
         "signed_off_by": answer["handler_id"],
         "signed_off_at": answer["signed_off_at"],
+        "sent_back": False,
         **remembered,
     }
 
@@ -287,6 +312,11 @@ def after_record(state: ClaimState):
 def after_pay(state: ClaimState):
     """Pause when the Gateway refused the payment. Otherwise remember it."""
     return "sign_off" if state["held"] else "remember"
+
+
+def after_sign_off(state: ClaimState):
+    """A sent-back claim is worked again. A sign-off ends the graph."""
+    return "agent" if state["sent_back"] else END
 
 
 def remember(state: ClaimState):
@@ -404,7 +434,7 @@ def build_graph(
     )
     builder.add_edge("remember", END)
     builder.add_conditional_edges("pay", after_pay, ["sign_off", "remember"])
-    builder.add_edge("sign_off", END)
+    builder.add_conditional_edges("sign_off", after_sign_off, ["agent", END])
     return builder.compile(checkpointer=saver)
 
 
@@ -463,6 +493,7 @@ def run(
         "needs_sign_off": False,
         "is_copy": False,
         "held": False,
+        "sent_back": False,
         "run_id": run_id,
     }
     _invoke(compiled, start, tracing(claim_id, thread_id, run_id), claim_id, run_id)
@@ -509,11 +540,27 @@ def resume(
         }
         _invoke(graph, Command(resume=answer), config, claim_id, run_id)
         return True
+    returned = claim.get("returned") or []
+    if state.interrupts and returned:
+        latest = returned[-1]
+        answer = {"note": latest["note"], "handler_name": latest["handler_name"]}
+        _invoke(graph, Command(resume=answer), config, claim_id, run_id)
+        return True
     if state.next and not state.interrupts:
         _activity(claim_id, "Carried on from the last saved step.")
         _invoke(graph, None, config, claim_id, run_id)
         return True
     return False
+
+
+def _take(claim_id: str) -> bool:
+    """Take a sent-back claim. False when another worker already has it."""
+    with tools.backend() as client:
+        response = client.post(f"/api/claims/{claim_id}/take")
+    if response.status_code == httpx.codes.CONFLICT:
+        return False
+    response.raise_for_status()
+    return True
 
 
 def _load(claim_id: str) -> dict[str, Any]:
@@ -544,6 +591,10 @@ def work(
     """
     claim = _load(claim_id)
     try:
+        if claim["status"] == "sent_back" and not _take(claim_id):
+            return f"{claim_id} is already being resumed.", "sent_back"
+        if claim["status"] == "sent_back":
+            claim = _load(claim_id)
         resumed = (
             claim["status"] == "in_progress"
             and claim["thread_id"] is not None

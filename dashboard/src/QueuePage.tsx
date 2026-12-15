@@ -8,6 +8,7 @@ const STATUSES: ClaimStatus[] = [
   "waiting",
   "in_progress",
   "waiting_for_sign_off",
+  "sent_back",
   "decided",
   "left_for_handler",
 ];

@@ -89,14 +89,14 @@ The claim payload includes each returned decision, with its note, who sent it ba
 
 `docs/SPEC.md` gains the sent-back status, the send back, and the rule that a dispatch also takes claims that were sent back.
 
-- [ ] A blank note and a note over 1,000 characters are 422. An evaluation copy, a claim that is not waiting for sign-off, and a handler who cannot sign off are refused as the sign-off refuses them. The sign-off's refusal of a copy is unchanged.
-- [ ] A sign-off and a send back at the same moment: one succeeds, the other is 409, and the claim is either paid or sent back, not both.
-- [ ] A send back keeps the decision with its note, who sent it back, and when, clears the current decision, records the note as a step, and sets the status to sent back. The response is that claim when the agent accepts and when the call fails.
-- [ ] A resume and a dispatch both calling `take_claim`: one gets the claim, the other is refused. A dispatch whose list is built during a resume with a fresh report leaves that claim out.
-- [ ] A resume with the note clears the graph's decision, resets the model-call count, gives the model the handler's message, and can record a new decision. One new approval under the limit is paid. One over the limit waits for sign-off again and pauses. A second send back keeps both returned decisions.
-- [ ] A send back whose call to the agent fails stays sent back, and the next dispatch takes it and resumes the paused thread with the note.
-- [ ] The queue lists sent-back claims as Sent back. The claim page shows each returned decision with its note, who sent it back, and when, beside the current decision, the note among the steps, and, while the claim is sent back, that it is waiting for the next dispatch.
-- [ ] `uv run pytest -q` passes, and the dashboard unit tests pass.
+- [x] A blank note and a note over 1,000 characters are 422. An evaluation copy, a claim that is not waiting for sign-off, and a handler who cannot sign off are refused as the sign-off refuses them. The sign-off's refusal of a copy is unchanged.
+- [x] A sign-off and a send back at the same moment: one succeeds, the other is 409, and the claim is either paid or sent back, not both.
+- [x] A send back keeps the decision with its note, who sent it back, and when, clears the current decision, records the note as a step, and sets the status to sent back. The response is that claim when the agent accepts and when the call fails.
+- [x] A resume and a dispatch both calling `take_claim`: one gets the claim, the other is refused. A dispatch whose list is built during a resume with a fresh report leaves that claim out.
+- [x] A resume with the note clears the graph's decision, resets the model-call count, gives the model the handler's message, and can record a new decision. One new approval under the limit is paid. One over the limit waits for sign-off again and pauses. A second send back keeps both returned decisions.
+- [x] A send back whose call to the agent fails stays sent back, and the next dispatch takes it and resumes the paused thread with the note.
+- [x] The queue lists sent-back claims as Sent back. The claim page shows each returned decision with its note, who sent it back, and when, beside the current decision, the note among the steps, and, while the claim is sent back, that it is waiting for the next dispatch.
+- [x] `uv run pytest -q` passes, and the dashboard unit tests pass.
 
 ## Phase 3: The agent as an AgentCore app
 

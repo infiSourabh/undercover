@@ -136,6 +136,7 @@ claims = Table(
     Column("in_queue", Boolean, nullable=False, default=True),
     Column("source_claim_id", String),
     Column("hold_reason", Text),
+    Column("heard_at", Text),
 )
 documents = Table(
     "documents",
@@ -157,6 +158,23 @@ decisions = Table(
     Column("decided_by", Text),
     Column("decided_at", Text),
     Column("manual_version", Text),
+)
+returned_decisions = Table(
+    "returned_decisions",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("claim_id", String, nullable=False),
+    Column("outcome", Text, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("explanation", Text, nullable=False),
+    Column("policy_section", Text, nullable=False),
+    Column("calculation", Text),
+    Column("decided_by", Text),
+    Column("decided_at", Text),
+    Column("manual_version", Text),
+    Column("note", Text, nullable=False),
+    Column("handler_id", String, nullable=False),
+    Column("returned_at", Text, nullable=False),
 )
 calculations = Table(
     "calculations",

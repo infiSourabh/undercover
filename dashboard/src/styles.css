@@ -354,6 +354,11 @@ h4 {
   color: #073b4c;
 }
 
+.pill.sent_back {
+  background: #073b4c;
+  color: var(--mist);
+}
+
 .pill.decided {
   background: var(--sea);
   color: #073b4c;
@@ -412,6 +417,17 @@ input[type="number"] {
   background: var(--panel);
   color: var(--ink);
   width: 4.5rem;
+}
+
+textarea {
+  font-family: "Instrument Sans", sans-serif;
+  font-size: 1rem;
+  border: 0;
+  border-radius: 0.75rem;
+  padding: 0.55rem 0.9rem;
+  background: var(--page);
+  color: var(--ink);
+  min-height: 6rem;
 }
 
 button {

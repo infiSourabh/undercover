@@ -23,7 +23,7 @@ When the agent approves a payout over the approval limit, a setting that starts 
 
 ## What the team needs to see
 
-- The queue, with where each claim stands: waiting, in progress, waiting for sign-off, decided, or left for a handler.
+- The queue, with where each claim stands: waiting, in progress, waiting for sign-off, sent back, decided, or left for a handler.
 - The dispatch panel, with each claim in the run and, when it finishes, how many were approved, declined and referred, each payout waiting for a sign-off, each claim left for a handler or still in progress, the model cost and the time.
 - The scoreboard, with each evaluation's measures, including the grade, and, on opening one, the handler's decision beside the agent's.
 - The configuration, the versions the claim agent has used, and the diff from the version before.
@@ -35,10 +35,10 @@ When the agent approves a payout over the approval limit, a setting that starts 
 
 ## Rules
 
-- A payout over the approval limit needs a handler's sign-off. The limit is a setting and starts at $1,000. The agent can approve such a claim. The handler's sign-off pays the approved payout and the claim is decided then. The agent does not pay it. The payment route refuses any amount over the limit before it looks at the claim.
+- A payout over the approval limit needs a handler's sign-off. The limit is a setting and starts at $1,000. The agent can approve such a claim. The handler's sign-off pays the approved payout and the claim is decided then. A handler who can sign off may instead send the decision back with a note. The claim is sent back, and a dispatch takes it up again. The agent does not pay it. The payment route refuses any amount over the limit before it looks at the claim.
 - The agent's calls to the backend carry the key from `UNDERCOVER_API_KEY` in the `X-API-Key` header. Recording a decision, a payment, a step, a model call, a work time, a run or a round needs that key. The dashboard's actions need a signed-in handler, and the key does not stand in for one. A read the dashboard and the agent both use accepts either. `GET /api/health` stays open. When the key is unset, handlers can still use the dashboard, and every request that needs the key is refused.
 - Decisions follow the policy wording and the claims manual. The wording is the contract and it wins if the two disagree. The manual covers what the wording leaves open, including a third claim within 12 months, losses to wild animals, and meals without receipts.
-- One run works the waiting queue, up to a cap. The rest stay waiting. The agent chooses the order.
+- One run works the waiting queue, up to a cap. The rest stay waiting. The agent chooses the order. A dispatch also takes claims that were sent back.
 - A claim that fails before it is decided goes back in the queue to be tried again. A claim that fails twice is left for a handler. No claim is decided or paid twice.
 - Our handlers' own decisions on these claims are in `data/evals/`. We use them to check the agent's work. The claim agent must never see them, and nothing in the agent reads the held-out set's decisions. The improver may read the handlers' decisions and reasons on the queue set. The dashboard shows both sets' decisions.
 - Amounts are in US dollars.
