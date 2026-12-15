@@ -1,4 +1,5 @@
 import json
+import os
 import secrets
 import threading
 import time
@@ -124,6 +125,10 @@ def set_limit(engine):
 @pytest.fixture(autouse=True)
 def no_agent(monkeypatch):
     monkeypatch.setenv("UNDERCOVER_AGENT", "http://127.0.0.1:9")
+    monkeypatch.setenv("UNDERCOVER_AGENT_RUNTIME", "")
+    for key in list(os.environ):
+        if key.startswith("AGENTCORE_CREDENTIAL_") and key.endswith("_NAME"):
+            monkeypatch.delenv(key, raising=False)
 
 
 @pytest.fixture(autouse=True)

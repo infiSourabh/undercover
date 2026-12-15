@@ -7,14 +7,22 @@ from backend.tests.approvals import approve
 from backend.tests.test_decisions import APPROVE_1001, APPROVE_1002
 
 
+def _accepted(url: str, calls: list[str], **kwargs: object) -> httpx.Response:
+    del kwargs
+    calls.append(url)
+    return httpx.Response(200, json={"accepted": True})
+
+
 def test_sign_off_pays_and_asks_the_agent_to_resume(monkeypatch, client):
     calls: list[str] = []
     monkeypatch.setattr(
-        agent_service.httpx, "post", lambda url, timeout: calls.append(url)
+        agent_service.httpx,
+        "post",
+        lambda url, **kwargs: _accepted(url, calls, **kwargs),
     )
     approve(client, "CLM-1002", APPROVE_1002)
     signed = client.post("/api/claims/CLM-1002/sign-off")
-    assert calls == ["http://127.0.0.1:9/claims/CLM-1002/resume"]
+    assert calls == ["http://127.0.0.1:9/invocations"]
     claim = signed.json()
     assert claim["status"] == "decided"
     assert claim["payment"]["amount"] == 1150
@@ -26,7 +34,7 @@ def test_sign_off_pays_and_asks_the_agent_to_resume(monkeypatch, client):
 
 
 def test_sign_off_stands_when_the_agent_cannot_be_reached(monkeypatch, client, caplog):
-    def down(url, timeout):
+    def down(url, **kwargs):
         raise httpx.TimeoutException("timed out")
 
     monkeypatch.setattr(agent_service.httpx, "post", down)
@@ -42,11 +50,13 @@ def test_run_asks_the_agent(monkeypatch, client):
     posted: list[str] = []
     monkeypatch.delenv("UNDERCOVER_AGENT")
     monkeypatch.setattr(
-        agent_service.httpx, "post", lambda url, timeout: posted.append(url)
+        agent_service.httpx,
+        "post",
+        lambda url, **kwargs: _accepted(url, posted, **kwargs),
     )
     response = client.post("/api/claims/CLM-1001/run", json={"thread_id": "t"})
     assert response.json() == {"status": "in_progress"}
-    assert posted == ["http://127.0.0.1:8002/claims/CLM-1001/run"]
+    assert posted == ["http://127.0.0.1:8080/invocations"]
 
 
 def test_run_when_the_agent_is_down(monkeypatch, client):

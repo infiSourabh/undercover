@@ -62,13 +62,14 @@ def test_send_back_refuses_what_sign_off_refuses(anon, client, token_for, engine
 def test_send_back_keeps_the_decision_and_asks_the_agent_to_resume(monkeypatch, client):
     calls: list[str] = []
 
-    def record(url, timeout):
+    def record(url, **kwargs):
         calls.append(url)
+        return httpx.Response(200, json={"accepted": True})
 
     monkeypatch.setattr("backend.agent_service.httpx.post", record)
     approve(client, "CLM-1002", APPROVE_1002)
     sent = client.post("/api/claims/CLM-1002/send-back", json={"note": NOTE})
-    assert calls == ["http://127.0.0.1:9/claims/CLM-1002/resume"]
+    assert calls == ["http://127.0.0.1:9/invocations"]
     claim = sent.json()
     assert claim["status"] == "sent_back"
     assert claim["decision"] is None
@@ -84,7 +85,7 @@ def test_send_back_keeps_the_decision_and_asks_the_agent_to_resume(monkeypatch, 
 
 
 def test_send_back_stands_when_the_agent_cannot_be_reached(monkeypatch, client, caplog):
-    def down(url, timeout):
+    def down(url, **kwargs):
         raise httpx.TimeoutException("timed out")
 
     monkeypatch.setattr("backend.agent_service.httpx.post", down)

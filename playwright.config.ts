@@ -15,7 +15,7 @@ export default defineConfig({
     },
     {
       command: "node e2e/agent_stand_in.ts",
-      url: "http://127.0.0.1:8003/health",
+      url: "http://127.0.0.1:8003/ping",
       reuseExistingServer: false,
     },
     {
@@ -29,6 +29,7 @@ export default defineConfig({
       url: "http://127.0.0.1:8001/api/health",
       env: {
         UNDERCOVER_AGENT: "http://127.0.0.1:8003",
+        UNDERCOVER_AGENT_RUNTIME: "",
         UNDERCOVER_API_KEY: "undercover-e2e-key-at-least-32-characters",
         VITE_SUPABASE_URL: "http://127.0.0.1:8004",
         OPENROUTER_ORIGIN: "http://127.0.0.1:8005",

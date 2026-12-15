@@ -115,6 +115,24 @@ def stop_round(engine: Engine, round_id: str) -> dict[str, Any]:
     return get_round(engine, round_id)
 
 
+def stop_open_rounds(engine: Engine) -> dict[str, str]:
+    """Mark every open round as stopped."""
+    with engine.begin() as conn:
+        rows = conn.execute(select(rounds).where(rounds.c.status == "open")).all()
+        for row in rows:
+            stage = (
+                "Stopped after the verdict"
+                if row.kept is not None
+                else "Stopped before the verdict"
+            )
+            conn.execute(
+                update(rounds)
+                .where(rounds.c.round_id == row.round_id)
+                .values(status="stopped", stage=stage)
+            )
+    return {"status": "stopped"}
+
+
 def record_decision(
     engine: Engine, round_id: str, body: dict[str, Any]
 ) -> dict[str, Any]:

@@ -145,8 +145,16 @@ test("a sign-off pays the claim and asks the agent to resume", async ({
   await expect(page.getByText(/^Paid \$1,150\.00 on /)).toBeVisible();
   await expect(page.getByText(/Dana Whitfield signed off on /)).toBeVisible();
   const response = await request.get("http://127.0.0.1:8003/calls");
-  const calls = (await response.json()) as { path: string }[];
-  expect(calls.some((call) => call.path.includes("resume"))).toBe(true);
+  const calls = (await response.json()) as {
+    path: string;
+    body: { operation?: string };
+  }[];
+  expect(
+    calls.some(
+      (call) =>
+        call.path === "/invocations" && call.body.operation === "resume_claim",
+    ),
+  ).toBe(true);
 });
 
 test("a claim shows the section the agent read", async ({ page, request }) => {
@@ -223,7 +231,10 @@ test("starting a dispatch asks the agent and then shows the summary", async ({
     })
     .toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ path: "/dispatches", body: { n: 3 } }),
+        expect.objectContaining({
+          path: "/invocations",
+          body: { operation: "start_dispatch", n: 3 },
+        }),
       ]),
     );
 
@@ -262,8 +273,13 @@ test("starting an evaluation asks the agent", async ({ page, request }) => {
     .toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          path: "/evaluations",
-          body: { n: 5, set_name: "held_out", scope: "tiny" },
+          path: "/invocations",
+          body: {
+            operation: "start_evaluation",
+            n: 5,
+            set_name: "held_out",
+            scope: "tiny",
+          },
         }),
       ]),
     );
@@ -374,8 +390,21 @@ test("dana approves a proposal the api recorded", async ({ page, request }) => {
   await expect
     .poll(async () => {
       const response = await request.get("http://127.0.0.1:8003/calls");
-      const calls = (await response.json()) as { path: string }[];
-      return calls.map((call) => call.path);
+      const calls = (await response.json()) as {
+        path: string;
+        body: { operation?: string; round_id?: string };
+      }[];
+      return calls;
     })
-    .toContain(`/rounds/${round.round_id}/approve`);
+    .toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: "/invocations",
+          body: expect.objectContaining({
+            operation: "approve_proposal",
+            round_id: round.round_id,
+          }),
+        }),
+      ]),
+    );
 });

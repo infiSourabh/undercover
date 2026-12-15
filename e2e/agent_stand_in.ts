@@ -1,4 +1,4 @@
-// A stand-in for the agent's service on port 8003. It records each post and lists them.
+// A stand-in for the agent on port 8003. It records each invocation and lists them.
 import { createServer } from "node:http";
 
 interface Call {
@@ -20,13 +20,17 @@ createServer((request, response) => {
       let body: unknown = null;
       if (raw) body = JSON.parse(raw) as unknown;
       calls.push({ path: request.url ?? "", body });
-      response.statusCode = 202;
-      response.end(JSON.stringify({ status: "accepted" }));
+      response.statusCode = 200;
+      response.end(JSON.stringify({ accepted: true }));
     });
     return;
   }
   if (request.url === "/calls") {
     response.end(JSON.stringify(calls));
+    return;
+  }
+  if (request.url === "/ping") {
+    response.end(JSON.stringify({ status: "Healthy", time_of_last_update: 0 }));
     return;
   }
   response.end(JSON.stringify({ status: "ok" }));

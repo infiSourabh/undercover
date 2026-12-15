@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from agent import dispatcher, service
+from agent import dispatcher, entrypoint, graph
 from agent.tests.approvals import approve
 from backend import agent_service
 from backend.db import runs
@@ -38,6 +38,22 @@ REFER = {
 
 def _path(url: str) -> str:
     return "/" + url.split("://", 1)[1].split("/", 1)[1]
+
+
+def _agent() -> TestClient:
+    """An agent that is already ready, so a nested call does not sweep."""
+    entrypoint._ready["done"] = True
+    entrypoint._turn["running"] = False
+    entrypoint._turn["what"] = ""
+    return TestClient(entrypoint.app)
+
+
+def _forward(agent: TestClient):
+    def forward(url, json=None, headers=None, timeout=None):
+        del timeout
+        return agent.post(_path(url), json=json, headers=headers)
+
+    return forward
 
 
 def _wait(client, status: str) -> dict:
@@ -76,13 +92,8 @@ def test_a_second_dispatch_waits_for_the_first(monkeypatch, backend, engine):
             assert release.wait(5)
 
     monkeypatch.setattr(dispatcher, "dispatch", fake)
-    agent = TestClient(service.app)
-
-    def forward(url, json=None, timeout=None):
-        del timeout
-        return agent.post(_path(url), json=json)
-
-    monkeypatch.setattr(agent_service.httpx, "post", forward)
+    agent = _agent()
+    monkeypatch.setattr(agent_service.httpx, "post", _forward(agent))
     first = backend.post("/api/dispatches", json={"n": 3})
     assert first.status_code == 202
     assert started.wait(5)
@@ -99,16 +110,16 @@ def test_a_second_dispatch_waits_for_the_first(monkeypatch, backend, engine):
     release.set()
     assert _wait(backend, "finished")["status"] == "finished"
     for _ in range(100):
-        if not service._turn["running"]:
+        if not entrypoint._turn["running"]:
             break
         time.sleep(0.02)
     third = backend.post("/api/dispatches", json={"n": 3})
     assert third.status_code == 202
     for _ in range(100):
-        if not service._turn["running"]:
+        if not entrypoint._turn["running"]:
             break
         time.sleep(0.02)
-    assert service._turn["running"] is False
+    assert entrypoint._turn["running"] is False
 
 
 def test_an_approval_names_the_dispatch(monkeypatch, backend):
@@ -121,13 +132,8 @@ def test_an_approval_names_the_dispatch(monkeypatch, backend):
         assert release.wait(5)
 
     monkeypatch.setattr(dispatcher, "dispatch", fake)
-    agent = TestClient(service.app)
-
-    def forward(url, json=None, timeout=None):
-        del timeout
-        return agent.post(_path(url), json=json)
-
-    monkeypatch.setattr(agent_service.httpx, "post", forward)
+    agent = _agent()
+    monkeypatch.setattr(agent_service.httpx, "post", _forward(agent))
     round_id = backend.post("/api/rounds/record", json={"thread_id": "held"}).json()[
         "round_id"
     ]
@@ -145,14 +151,14 @@ def test_a_round_evaluation_does_not_take_the_lock(monkeypatch):
         del what
         raise AssertionError("the round's evaluation took the lock")
 
-    monkeypatch.setattr(service, "_claim_turn", refuse)
+    monkeypatch.setattr(entrypoint, "_claim_turn", refuse)
     monkeypatch.setattr(dispatcher, "dispatch", lambda *args, **kwargs: None)
-    service._turn["running"] = True
-    service._turn["what"] = "round"
-    service.run_round_evaluation("run-1", 25)
-    assert service._turn["what"] == "round"
-    service._turn["running"] = False
-    service._turn["what"] = ""
+    entrypoint._turn["running"] = True
+    entrypoint._turn["what"] = "round"
+    entrypoint.run_round_evaluation("run-1", 25)
+    assert entrypoint._turn["what"] == "round"
+    entrypoint._turn["running"] = False
+    entrypoint._turn["what"] = ""
 
 
 def test_a_finished_dispatch_counts_what_happened(monkeypatch, backend):
@@ -188,13 +194,8 @@ def test_a_finished_dispatch_counts_what_happened(monkeypatch, backend):
             )
 
     monkeypatch.setattr(dispatcher, "dispatch", fake)
-    agent = TestClient(service.app)
-
-    def forward(url, json=None, timeout=None):
-        del timeout
-        return agent.post(_path(url), json=json)
-
-    monkeypatch.setattr(agent_service.httpx, "post", forward)
+    agent = _agent()
+    monkeypatch.setattr(agent_service.httpx, "post", _forward(agent))
     assert backend.post("/api/dispatches", json={"n": 5}).status_code == 202
     current = _wait(backend, "finished")
     assert current["approved"] == 1
@@ -212,11 +213,18 @@ def test_a_finished_dispatch_counts_what_happened(monkeypatch, backend):
     ]
 
 
-def test_restart_stops_a_running_dispatch(backend, engine):
+def test_restart_stops_a_running_dispatch(monkeypatch, backend, engine):
+    monkeypatch.setattr(graph, "checkpointer", lambda: None)
     run_id = backend.post("/api/runs", json=DISPATCH).json()["run_id"]
-    with TestClient(service.app):
-        pass
+    round_id = backend.post("/api/rounds/record", json={"thread_id": "left"}).json()[
+        "round_id"
+    ]
+    entrypoint._ready["done"] = False
+    agent = TestClient(entrypoint.app)
+    health = agent.post("/invocations", json={"operation": "health"})
+    assert health.json()["healthy"] is True
     assert _saved_run(engine, run_id)["status"] == "stopped"
+    assert backend.get(f"/api/rounds/{round_id}").json()["status"] == "stopped"
 
 
 def test_an_evaluation_is_stored_and_not_a_dispatch(monkeypatch, backend, engine):
@@ -230,13 +238,8 @@ def test_an_evaluation_is_stored_and_not_a_dispatch(monkeypatch, backend, engine
         found.extend(backend.get(f"/api/runs/{run_id}/claims").json())
 
     monkeypatch.setattr(dispatcher, "dispatch", fake)
-    agent = TestClient(service.app)
-
-    def forward(url, json=None, timeout=None):
-        del timeout
-        return agent.post(_path(url), json=json)
-
-    monkeypatch.setattr(agent_service.httpx, "post", forward)
+    agent = _agent()
+    monkeypatch.setattr(agent_service.httpx, "post", _forward(agent))
     response = backend.post(
         "/api/evaluations",
         json={"n": 3, "set_name": "held_out", "scope": "tiny"},
@@ -260,7 +263,7 @@ def test_an_evaluation_is_stored_and_not_a_dispatch(monkeypatch, backend, engine
     assert all(claim_id.startswith("EV-") for claim_id in copy_ids)
     queue = {row["claim_id"] for row in backend.get("/api/claims").json()}
     assert queue.isdisjoint(copy_ids)
-    source = Path(service.__file__).read_text(encoding="utf-8")
+    source = Path(entrypoint.__file__).read_text(encoding="utf-8")
     assert "handler_decisions" not in source
     assert "evals" not in source
 
@@ -272,13 +275,8 @@ def test_a_named_model_is_stored_as_default(monkeypatch, backend, engine):
         del run_id, n, busy, harness, policy
 
     monkeypatch.setattr(dispatcher, "dispatch", fake)
-    agent = TestClient(service.app)
-
-    def forward(url, json=None, timeout=None):
-        del timeout
-        return agent.post(_path(url), json=json)
-
-    monkeypatch.setattr(agent_service.httpx, "post", forward)
+    agent = _agent()
+    monkeypatch.setattr(agent_service.httpx, "post", _forward(agent))
     assert backend.post("/api/dispatches", json={"n": 3}).status_code == 202
     saved = _wait(backend, "finished")
     assert saved["model"] == "openrouter/free"

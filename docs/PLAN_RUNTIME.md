@@ -136,13 +136,13 @@ The end-to-end stand-in moves to `/invocations` and `/ping`. Playwright waits on
 
 `docs/TECH_STACK.md` describes the AgentCore app, the two routes, the port, and the deployment: one runtime `agent` from `agentcore/`, packaged as `runtime/` with `agent/` beside it, without the tests, the runtime group's packages for Linux on ARM and Python 3.12, and `runtime/main.py` as what Runtime starts. The runtime's role may call the Gateway and use the Memory. On Runtime, `OPENROUTER_API_KEY`, `UNDERCOVER_API_KEY` and `DATABASE_URL` (the transaction pooler, port 6543) are credentials the agent fetches on its first request. `UNDERCOVER_API`, `UNDERCOVER_GATEWAY_URL` and `UNDERCOVER_MEMORY_ID` come from `agentcore/.env.local` at deploy. On Runtime the tools always go through the Gateway, and the runtime's role signs those requests. The app's `UNDERCOVER_AGENT_RUNTIME` is the runtime's ARN, which the app's role may invoke. `docs/PROCESS.md` and `docs/CODE_STANDARDS.md` name the entrypoint, the port, and the new check. The standard stays one client: the backend reaches the agent only through `backend/agent_service.py`.
 
-- [ ] Importing the entrypoint opens no pool and fetches no credential. On Runtime, with a stand-in for Identity, the first request fetches each credential into its setting once, and a second request in that process does not fetch again. A failed ready is answered as an error, and the next request tries again.
-- [ ] Through Starlette's `TestClient`: each operation accepts and refuses, a payload with an input missing is 400 and says what is wrong, `/ping` is busy while work is going and healthy once it has finished or failed, a request without the key is 401 off Runtime and accepted on Runtime, and the health check without the key answers `{"healthy": true}` once ready.
-- [ ] The app's laptop route sends the bearer key, the payload, and a 10-second timeout, and passes on an acceptance and a refusal. A connection that never opens, and an error answer, count as not taken. A timeout or a cut-off answer changes nothing. The Runtime route does the same with a session id at least 33 characters long, one attempt, and no key.
-- [ ] The pool is built with `prepare_threshold` of `None`.
-- [ ] `npm run check` includes the runtime-group import, and that import passes. Ruff and pyright cover `runtime/`.
-- [ ] The end-to-end tests pass against `/invocations` and `/ping`.
-- [ ] `uv run pytest -q` passes.
+- [x] Importing the entrypoint opens no pool and fetches no credential. On Runtime, with a stand-in for Identity, the first request fetches each credential into its setting once, and a second request in that process does not fetch again. A failed ready is answered as an error, and the next request tries again.
+- [x] Through Starlette's `TestClient`: each operation accepts and refuses, a payload with an input missing is 400 and says what is wrong, `/ping` is busy while work is going and healthy once it has finished or failed, a request without the key is 401 off Runtime and accepted on Runtime, and the health check without the key answers `{"healthy": true}` once ready.
+- [x] The app's laptop route sends the bearer key, the payload, and a 10-second timeout, and passes on an acceptance and a refusal. A connection that never opens, and an error answer, count as not taken. A timeout or a cut-off answer changes nothing. The Runtime route does the same with a session id at least 33 characters long, one attempt, and no key.
+- [x] The pool is built with `prepare_threshold` of `None`.
+- [x] `npm run check` includes the runtime-group import, and that import passes. Ruff and pyright cover `runtime/`.
+- [x] The end-to-end tests pass against `/invocations` and `/ping`.
+- [x] `uv run pytest -q` passes.
 
 ## Phase 4: The app keeps one run at a time
 

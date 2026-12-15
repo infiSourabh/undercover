@@ -1,13 +1,13 @@
+import os
 import sys
 import threading
 import time
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 from langchain_core.tools import ToolException
 
-from agent import dispatcher, graph, improver_api, main, screen, service, tools
+from agent import dispatcher, entrypoint, graph, improver_api, main, screen, tools
 from agent.__main__ import cli as agent_entry
 from agent.screen import checker
 
@@ -145,11 +145,23 @@ def test_the_clients_read_the_key_when_they_are_made(monkeypatch):
         assert second.headers["X-API-Key"] == "b" * 43
 
 
-def test_the_service_refuses_to_start_without_the_key(monkeypatch, capsys):
+def _headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {os.environ['UNDERCOVER_API_KEY']}"}
+
+
+def test_the_first_request_errors_until_the_key_is_set(monkeypatch):
     monkeypatch.delenv("UNDERCOVER_API_KEY", raising=False)
-    with pytest.raises(RuntimeError, match="UNDERCOVER_API_KEY is missing."):
-        TestClient(service.app).__enter__()
-    assert "UNDERCOVER_API_KEY is missing." in capsys.readouterr().err
+    monkeypatch.setattr(entrypoint, "_stop_leftovers", lambda: None)
+    monkeypatch.setattr(graph, "checkpointer", lambda: None)
+    entrypoint._ready["done"] = False
+    client = TestClient(entrypoint.app)
+    refused = client.post("/invocations", json={"operation": "health"})
+    assert refused.status_code == 500
+    assert refused.json()["error"] == "UNDERCOVER_API_KEY is missing."
+    monkeypatch.setenv("UNDERCOVER_API_KEY", "a" * 32)
+    entrypoint._ready["done"] = False
+    ready = client.post("/invocations", json={"operation": "health"})
+    assert ready.json() == {"healthy": True}
 
 
 def _claim(claim_id: str) -> dict[str, str]:
@@ -158,7 +170,8 @@ def _claim(claim_id: str) -> dict[str, str]:
 
 def test_service_resumes_and_runs(monkeypatch):
     worked: list[str] = []
-    monkeypatch.setattr(service, "_load_claim", _claim)
+    monkeypatch.setattr(entrypoint, "_ensure_ready", lambda: None)
+    monkeypatch.setattr(entrypoint, "_load_claim", _claim)
     monkeypatch.setattr(graph, "is_paused", lambda claim: True)
     monkeypatch.setattr(
         graph,
@@ -168,10 +181,24 @@ def test_service_resumes_and_runs(monkeypatch):
     monkeypatch.setattr(
         graph, "work", lambda claim_id: worked.append(claim_id) or ("ok", "done")
     )
-    client = TestClient(service.app)
-    assert client.get("/health").json() == {"status": "ok"}
-    assert client.post("/claims/CLM-1002/resume").status_code == 202
-    assert client.post("/claims/CLM-1003/run").status_code == 202
+    client = TestClient(entrypoint.app)
+    assert client.get("/ping").json()["status"] == "Healthy"
+    assert (
+        client.post(
+            "/invocations",
+            json={"operation": "resume_claim", "claim_id": "CLM-1002"},
+            headers=_headers(),
+        ).json()["accepted"]
+        is True
+    )
+    assert (
+        client.post(
+            "/invocations",
+            json={"operation": "run_claim", "claim_id": "CLM-1003"},
+            headers=_headers(),
+        ).json()["accepted"]
+        is True
+    )
     for _ in range(100):
         if len(worked) == 2:
             break
@@ -185,8 +212,8 @@ def test_a_resume_reports_while_it_works(monkeypatch):
     def report(claim_id: str) -> None:
         reported.append(claim_id)
 
-    monkeypatch.setattr(service, "_report", report)
-    service._while_working("CLM-1002", lambda: time.sleep(0.05), 0.01)
+    monkeypatch.setattr(entrypoint, "_report", report)
+    entrypoint._while_working("CLM-1002", lambda: time.sleep(0.05), 0.01)
     assert "CLM-1002" in reported
 
 
@@ -194,30 +221,43 @@ def test_resume_refuses_a_sent_back_claim_someone_else_took(monkeypatch):
     def sent_back(claim_id: str) -> dict[str, str]:
         return {"claim_id": claim_id, "status": "sent_back", "thread_id": "t"}
 
-    monkeypatch.setattr(service, "_load_claim", sent_back)
+    monkeypatch.setattr(entrypoint, "_ensure_ready", lambda: None)
+    monkeypatch.setattr(entrypoint, "_load_claim", sent_back)
     monkeypatch.setattr(graph, "is_paused", lambda claim: True)
     monkeypatch.setattr(
-        service,
+        entrypoint,
         "_take",
         lambda claim_id: "This claim is not waiting to be taken.",
     )
-    client = TestClient(service.app)
-    refused = client.post("/claims/CLM-1002/resume")
-    assert refused.status_code == 409
-    assert refused.json()["detail"] == "This claim is not waiting to be taken."
+    client = TestClient(entrypoint.app)
+    refused = client.post(
+        "/invocations",
+        json={"operation": "resume_claim", "claim_id": "CLM-1002"},
+        headers=_headers(),
+    )
+    assert refused.status_code == 200
+    assert refused.json()["refused"] == "This claim is not waiting to be taken."
 
 
 def test_resume_refuses_a_claim_that_is_not_paused(monkeypatch):
-    monkeypatch.setattr(service, "_load_claim", lambda claim_id: {"claim_id": claim_id})
+    monkeypatch.setattr(entrypoint, "_ensure_ready", lambda: None)
+    monkeypatch.setattr(
+        entrypoint, "_load_claim", lambda claim_id: {"claim_id": claim_id}
+    )
     monkeypatch.setattr(graph, "is_paused", lambda claim: False)
-    client = TestClient(service.app)
-    refused = client.post("/claims/CLM-1001/resume")
-    assert refused.status_code == 409
-    assert refused.json()["detail"] == "This claim is not paused."
+    client = TestClient(entrypoint.app)
+    refused = client.post(
+        "/invocations",
+        json={"operation": "resume_claim", "claim_id": "CLM-1001"},
+        headers=_headers(),
+    )
+    assert refused.status_code == 200
+    assert refused.json()["refused"] == "This claim is not paused."
 
 
 def test_resume_runs_beside_a_dispatch_and_off_the_request(monkeypatch):
-    monkeypatch.setattr(service, "_load_claim", _claim)
+    monkeypatch.setattr(entrypoint, "_ensure_ready", lambda: None)
+    monkeypatch.setattr(entrypoint, "_load_claim", _claim)
     monkeypatch.setattr(graph, "is_paused", lambda claim: True)
     gate = threading.Event()
     monkeypatch.setattr(
@@ -225,25 +265,16 @@ def test_resume_runs_beside_a_dispatch_and_off_the_request(monkeypatch):
         "resume",
         lambda claim, llm=None, screen=None: gate.wait(2) or True,
     )
-    assert service._claim_turn("dispatch")
-    client = TestClient(service.app)
+    assert entrypoint._claim_turn("dispatch")
+    client = TestClient(entrypoint.app)
     started = time.perf_counter()
-    accepted = client.post("/claims/CLM-1002/resume")
+    accepted = client.post(
+        "/invocations",
+        json={"operation": "resume_claim", "claim_id": "CLM-1002"},
+        headers=_headers(),
+    )
     elapsed = time.perf_counter() - started
     gate.set()
-    service._release_turn()
-    assert accepted.status_code == 202
+    entrypoint._release_turn()
+    assert accepted.json()["accepted"] is True
     assert elapsed < 0.5
-    paths = client.get("/openapi.json").json()["paths"]
-    ids = {op["operationId"] for path in paths.values() for op in path.values()}
-    assert ids == {
-        "health",
-        "run_claim",
-        "resume_claim",
-        "start_dispatch",
-        "start_evaluation",
-        "start_round",
-        "approve_proposal",
-        "reject_proposal",
-        "stop_round",
-    }

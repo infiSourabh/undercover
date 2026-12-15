@@ -133,7 +133,7 @@ def _pool() -> ConnectionPool:
         timeout=30,
         kwargs={
             "autocommit": True,
-            "prepare_threshold": 0,
+            "prepare_threshold": None,
             "row_factory": dict_row,
             "options": f"-c search_path={SCHEMA}",
         },

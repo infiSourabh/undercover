@@ -317,6 +317,6 @@ def test_postgres_checkpointer_uses_the_schema(monkeypatch):
     assert seen["max_size"] == 4
     assert seen["timeout"] == 30
     assert seen["kwargs"]["options"] == "-c search_path=undercover"
-    assert seen["kwargs"]["prepare_threshold"] == 0
+    assert seen["kwargs"]["prepare_threshold"] is None
     assert seen["sql"] == "CREATE SCHEMA IF NOT EXISTS undercover"
     assert seen["setup"]

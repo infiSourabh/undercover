@@ -53,6 +53,7 @@ from backend.rounds import (
     record_verdict,
     save_configuration,
     save_recipe,
+    stop_open_rounds,
     stop_round,
 )
 from backend.rounds import (
@@ -687,6 +688,12 @@ def post_record(
 ) -> dict[str, Any]:
     """Store the stage a round has reached."""
     return _call(record_round, _db(request), round_id, body.model_dump())
+
+
+@router.post("/api/rounds/stop-open", operation_id="stop_open_rounds")
+def post_stop_open_rounds(request: Request) -> dict[str, str]:
+    """Mark every open round as stopped."""
+    return stop_open_rounds(_db(request))
 
 
 @router.post("/api/rounds/{round_id}/stop", operation_id="stop_round")
