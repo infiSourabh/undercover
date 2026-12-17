@@ -141,6 +141,7 @@ it("asks for an email and password and has no sign-up", () => {
   expect(screen.getByLabelText("Password")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Sign up" })).toBeNull();
   expect(screen.queryByText(/sign up/i)).toBeNull();
+  expect(screen.queryByLabelText("Copilot")).toBeNull();
 });
 
 it("shows who is signed in", async () => {

@@ -108,7 +108,7 @@ it("shows version 1 and the claim instructions", async () => {
   expect(
     screen.getByText(/Read a section before you rely on it/),
   ).toBeDefined();
-  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(document.querySelector(".shell textarea")).toBeNull();
 });
 
 it("shows the limit and the three models, and Dana can save", async () => {

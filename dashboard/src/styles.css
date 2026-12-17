@@ -62,7 +62,15 @@ h3 {
   font-family: "JetBrains Mono", monospace;
 }
 
+.app-frame {
+  display: flex;
+  align-items: stretch;
+  min-height: 100vh;
+}
+
 .shell {
+  flex: 1;
+  min-width: 0;
   max-width: 80rem;
   margin: 0 auto;
   padding: 1.5rem;
@@ -551,4 +559,331 @@ td.num {
 [data-diff="removed"] {
   color: var(--raspberry);
   margin: 0.15rem 0;
+}
+
+.copilot {
+  display: flex;
+  flex-direction: column;
+  width: 22rem;
+  flex-shrink: 0;
+  background: var(--panel);
+  border-radius: 1rem;
+  margin: 1rem 1rem 1rem 0;
+  min-height: calc(100vh - 2rem);
+  max-height: calc(100vh - 2rem);
+}
+
+.copilot.is-collapsed {
+  width: 3.25rem;
+  align-items: center;
+  padding: 0.75rem 0;
+}
+
+.copilot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1rem 0.5rem;
+}
+
+.copilot-header h2 {
+  margin: 0;
+}
+
+.copilot-toggle {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  background: var(--cerulean);
+  color: #ffffff;
+}
+
+.copilot-top {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0 1rem 0.75rem;
+}
+
+.copilot-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 7rem;
+  overflow: auto;
+}
+
+.copilot-history-item {
+  width: 100%;
+  text-align: left;
+  background: var(--page);
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+.copilot-history-item.is-current {
+  background: var(--sea);
+  color: #073b4c;
+}
+
+.copilot-thread,
+.copilot-empty {
+  flex: 1;
+  overflow: auto;
+  padding: 0.5rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.copilot-hello {
+  font-family: "Instrument Serif", serif;
+  font-size: 1.45rem;
+  margin: 0.5rem 0 0.25rem;
+}
+
+.copilot-suggestions {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.copilot-suggestion {
+  width: 100%;
+  text-align: left;
+  background: var(--page);
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+.copilot-bubble {
+  max-width: 92%;
+  border-radius: 0.85rem;
+  padding: 0.7rem 0.85rem;
+  background: var(--page);
+}
+
+.copilot-bubble.is-handler {
+  align-self: flex-end;
+  background: var(--cerulean);
+  color: #ffffff;
+}
+
+.copilot-bubble.is-copilot {
+  align-self: flex-start;
+}
+
+.copilot-bubble p,
+.copilot-bubble ul,
+.copilot-bubble table {
+  margin: 0 0 0.5rem;
+}
+
+.copilot-bubble p:last-child,
+.copilot-bubble ul:last-child,
+.copilot-bubble table:last-child {
+  margin-bottom: 0;
+}
+
+.copilot-metrics {
+  margin: 0.55rem 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.copilot-step {
+  display: flex;
+  gap: 0.65rem;
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  background: var(--page);
+  color: var(--ink);
+  animation: copilot-arrive 0.25s ease-out;
+}
+
+.copilot-step.is-action {
+  background: var(--marigold);
+  color: #073b4c;
+}
+
+.copilot-step-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 999px;
+  background: var(--cerulean);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.copilot-kind-action {
+  background: var(--raspberry);
+}
+
+.copilot-kind-context {
+  background: var(--sea);
+  color: #073b4c;
+}
+
+.copilot-kind-memory {
+  background: var(--coral);
+  color: #073b4c;
+}
+
+.copilot-kind-claims,
+.copilot-kind-records {
+  background: var(--cerulean);
+}
+
+.copilot-kind-agent {
+  background: var(--sea);
+  color: #073b4c;
+}
+
+.copilot-glyph {
+  width: 0.85rem;
+  height: 0.85rem;
+  fill: currentColor;
+}
+
+.copilot-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.copilot-step-kind {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.copilot-step.is-action .copilot-step-kind {
+  color: #073b4c;
+}
+
+.copilot-step-name {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.85rem;
+}
+
+.copilot-step-state {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.copilot-step-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+}
+
+.copilot-spinner {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 2px solid var(--mist);
+  border-top-color: var(--cerulean);
+  border-radius: 999px;
+  animation: copilot-spin 0.7s linear infinite;
+}
+
+.copilot-working {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.copilot-confirm {
+  background: var(--page);
+  border-radius: 0.85rem;
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.copilot-confirm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.5rem;
+}
+
+.copilot-composer {
+  padding: 0.75rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.copilot-ask textarea {
+  min-height: 4.5rem;
+  resize: vertical;
+}
+
+.copilot-ask textarea:disabled {
+  opacity: 0.7;
+}
+
+.copilot-who,
+.copilot-notice {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.copilot-notice {
+  color: var(--raspberry);
+}
+
+@keyframes copilot-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(0.35rem);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes copilot-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 900px) {
+  .copilot:not(.is-collapsed) {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    margin: 0;
+    border-radius: 0;
+    min-height: 100vh;
+    max-height: 100vh;
+  }
 }

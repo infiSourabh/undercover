@@ -4,7 +4,12 @@ export interface Session {
   email: string;
   name: string;
   token: string;
+  expires_at?: number;
 }
+
+const REFRESH_WINDOW_SECONDS = 20 * 60;
+
+let testRefresh: (() => Promise<boolean>) | null = null;
 
 const NAMES: Record<string, string> = {
   "dana.whitfield@undercover.example": "Dana Whitfield",
@@ -56,8 +61,30 @@ export function setTestSession(next: Session | null) {
   publish(next);
 }
 
-function named(email: string, token: string): Session {
-  return { email, token, name: NAMES[email] ?? email };
+export function setTestRefresh(fn: (() => Promise<boolean>) | null) {
+  testRefresh = fn;
+}
+
+function named(email: string, token: string, expiresAt?: number): Session {
+  return { email, token, name: NAMES[email] ?? email, expires_at: expiresAt };
+}
+
+export async function ensureFreshSession(): Promise<boolean> {
+  const current = session;
+  if (!current) return false;
+  if (current.expires_at == null) return true;
+  const remaining = current.expires_at - Date.now() / 1000;
+  if (remaining >= REFRESH_WINDOW_SECONDS) return true;
+  if (import.meta.env.VITEST) {
+    return testRefresh ? testRefresh() : false;
+  }
+  const { data, error } = await supabase().auth.refreshSession();
+  const next = data.session;
+  if (error || !next?.access_token) return false;
+  publish(
+    named(next.user.email ?? current.email, next.access_token, next.expires_at),
+  );
+  return true;
 }
 
 function setting(name: string): string {
@@ -84,7 +111,13 @@ export async function signIn(email: string, password: string): Promise<void> {
   });
   if (error) throw new Error(error.message);
   const current = data.session;
-  publish(named(current.user.email ?? email, current.access_token));
+  publish(
+    named(
+      current.user.email ?? email,
+      current.access_token,
+      current.expires_at,
+    ),
+  );
 }
 
 export async function signOut(): Promise<void> {
@@ -105,7 +138,9 @@ export async function restore(): Promise<void> {
   const { data } = await supabase().auth.getSession();
   const current = data.session;
   if (current?.user.email) {
-    publish(named(current.user.email, current.access_token));
+    publish(
+      named(current.user.email, current.access_token, current.expires_at),
+    );
   } else {
     publish(null);
   }

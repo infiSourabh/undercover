@@ -252,12 +252,12 @@ The sidebar polls about once a second while status is `working`, and not when id
 
 Brand: Instrument Sans, Instrument Serif for a short greeting line, JetBrains Mono for ids and money, the existing surfaces and the five colours. No edge borders.
 
-- [ ] Vitest: a signed-in shell shows the sidebar open, collapsing stores the choice, and a second render reads it back.
-- [ ] Vitest: an empty conversation greets Dana by first name. A working turn shows a tool card then a markdown answer with a claim link, a list and a small table. Raw HTML in an answer is not executed. A confirmation card shows the amount from the conversation payload and disables the message box.
-- [ ] Vitest: New conversation clears the thread. The list shows two conversations newest first. A failed turn shows the error and still accepts a typed message. Two handler messages and two answers render in order.
-- [ ] Vitest: a session with more than 20 minutes left is not refreshed; one with less is refreshed before the post; a failed refresh does not post.
-- [ ] The claim, queue, scoreboard, configuration, improvement and settings pages still render with the sidebar mounted.
-- [ ] `npm run check:ts` passes, including 80% coverage.
+- [x] Vitest: a signed-in shell shows the sidebar open, collapsing stores the choice, and a second render reads it back.
+- [x] Vitest: an empty conversation greets Dana by first name. A working turn shows a tool card then a markdown answer with a claim link, a list and a small table. Raw HTML in an answer is not executed. A confirmation card shows the amount from the conversation payload and disables the message box.
+- [x] Vitest: New conversation clears the thread. The list shows two conversations newest first. A failed turn shows the error and still accepts a typed message. Two handler messages and two answers render in order.
+- [x] Vitest: a session with more than 20 minutes left is not refreshed; one with less is refreshed before the post; a failed refresh does not post.
+- [x] The claim, queue, scoreboard, configuration, improvement and settings pages still render with the sidebar mounted.
+- [x] `npm run check:ts` passes, including 80% coverage.
 
 ## Phase 5: End-to-end tests and the product documents
 

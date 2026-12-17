@@ -42,7 +42,9 @@ function jsonResponse(data: unknown, status = 200): Promise<Response> {
 }
 
 function answer(input: RequestInfo | URL, body: unknown): Promise<Response> {
-  if (urlOf(input).includes("/api/handlers")) return jsonResponse(handlers);
+  const url = urlOf(input);
+  if (url.includes("/api/handlers")) return jsonResponse(handlers);
+  if (url.includes("/api/conversations")) return jsonResponse([]);
   return jsonResponse(body);
 }
 
@@ -113,7 +115,9 @@ it("shows a round moving through its stages", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL) => {
-      if (urlOf(input).includes("/api/handlers")) return jsonResponse(handlers);
+      const url = urlOf(input);
+      if (url.includes("/api/handlers")) return jsonResponse(handlers);
+      if (url.includes("/api/conversations")) return jsonResponse([]);
       const next = stages[Math.min(calls, stages.length - 1)];
       calls += 1;
       return jsonResponse(next);

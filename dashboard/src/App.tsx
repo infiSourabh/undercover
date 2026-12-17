@@ -3,6 +3,7 @@ import { chooseAppearance } from "./appearance";
 import { signOut } from "./auth";
 import { ClaimPage } from "./ClaimPage";
 import { ConfigurationPage } from "./ConfigurationPage";
+import { Copilot } from "./Copilot";
 import { ImprovementPage } from "./ImprovementPage";
 import { QueuePage } from "./QueuePage";
 import { ScoreboardPage } from "./ScoreboardPage";
@@ -65,71 +66,74 @@ function SignedIn({ children }: Readonly<{ children: ReactNode }>) {
 
 export function App() {
   return (
-    <div className="shell">
-      <Header />
-      <Routes>
-        <Route path="/sign-in" element={<SignInPage />} />
-        <Route
-          path="/"
-          element={
-            <SignedIn>
-              <QueuePage />
-            </SignedIn>
-          }
-        />
-        <Route
-          path="/scoreboard"
-          element={
-            <SignedIn>
-              <ScoreboardPage />
-            </SignedIn>
-          }
-        />
-        <Route
-          path="/scoreboard/:runId"
-          element={
-            <SignedIn>
-              <ScoreboardPage />
-            </SignedIn>
-          }
-        />
-        <Route
-          path="/claims/:claimId"
-          element={
-            <SignedIn>
-              <ClaimPage />
-            </SignedIn>
-          }
-        />
-        <Route
-          path="/configuration"
-          element={
-            <SignedIn>
-              <ConfigurationPage />
-            </SignedIn>
-          }
-        />
-        <Route
-          path="/instructions"
-          element={<Navigate to="/configuration" replace />}
-        />
-        <Route
-          path="/improvement"
-          element={
-            <SignedIn>
-              <ImprovementPage />
-            </SignedIn>
-          }
-        />
-        <Route
-          path="/settings"
-          element={
-            <SignedIn>
-              <SettingsPage />
-            </SignedIn>
-          }
-        />
-      </Routes>
+    <div className="app-frame">
+      <div className="shell">
+        <Header />
+        <Routes>
+          <Route path="/sign-in" element={<SignInPage />} />
+          <Route
+            path="/"
+            element={
+              <SignedIn>
+                <QueuePage />
+              </SignedIn>
+            }
+          />
+          <Route
+            path="/scoreboard"
+            element={
+              <SignedIn>
+                <ScoreboardPage />
+              </SignedIn>
+            }
+          />
+          <Route
+            path="/scoreboard/:runId"
+            element={
+              <SignedIn>
+                <ScoreboardPage />
+              </SignedIn>
+            }
+          />
+          <Route
+            path="/claims/:claimId"
+            element={
+              <SignedIn>
+                <ClaimPage />
+              </SignedIn>
+            }
+          />
+          <Route
+            path="/configuration"
+            element={
+              <SignedIn>
+                <ConfigurationPage />
+              </SignedIn>
+            }
+          />
+          <Route
+            path="/instructions"
+            element={<Navigate to="/configuration" replace />}
+          />
+          <Route
+            path="/improvement"
+            element={
+              <SignedIn>
+                <ImprovementPage />
+              </SignedIn>
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              <SignedIn>
+                <SettingsPage />
+              </SignedIn>
+            }
+          />
+        </Routes>
+      </div>
+      <Copilot />
     </div>
   );
 }
