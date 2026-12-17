@@ -234,11 +234,11 @@ Operations: `health`; `turn` (conversation id, turn id, message, sign-in token);
 
 `docs/TECH_STACK.md` Deployment names the Copilot runtime, its Identity credentials, its `.env.local` settings, `UNDERCOVER_COPILOT` and `UNDERCOVER_COPILOT_RUNTIME`. `docs/CODE_STANDARDS.md` adds the Copilot as a part: one client (`agent/copilot_api.py`), the app calls it only through `backend/copilot_service.py`, the AgentCore app is `agent/copilot.py` on port 8081, sign-in is graph context. `docs/PROCESS.md` starts the Copilot from `npm run dev` and notes the Playwright stand-in.
 
-- [ ] `uv run --isolated --only-group runtime python -c "import runtime.copilot"` from a temporary directory succeeds. Posting `{"operation": "health"}` to that app returns `{"healthy": true}`. Importing `agent.copilot` does not open a database or fetch credentials.
-- [ ] A turn payload is accepted at once, the graph runs off the request thread, and a second turn on the same conversation while it is working is refused by the app (409), not by the Copilot process. A graph exception marks that `turn_id` failed and completes the async task.
-- [ ] The laptop client sends the handler's Authorization and never the agent's key. With `UNDERCOVER_COPILOT_RUNTIME` set, a stand-in runtime client is invoked with that conversation id as the session id and the token in the payload. A conflict on invoke is retried; a different error is not. Captured logs of the invoke do not contain the token.
-- [ ] `agentcore/agentcore.json` lists runtimes `agent` and `copilot`. The agent's policy still names `undercover_memory-*`. The Copilot's policy names `undercover_copilot_memory-*` and the Gateway, and does not name `undercover_memory-*`. The stack's settings match Deployment. `npm run check:runtime` imports both `runtime.main` and `runtime.copilot`.
-- [ ] `uv run pytest -q` passes.
+- [x] `uv run --isolated --only-group runtime python -c "import runtime.copilot"` from a temporary directory succeeds. Posting `{"operation": "health"}` to that app returns `{"healthy": true}`. Importing `agent.copilot` does not open a database or fetch credentials.
+- [x] A turn payload is accepted at once, the graph runs off the request thread, and a second turn on the same conversation while it is working is refused by the app (409), not by the Copilot process. A graph exception marks that `turn_id` failed and completes the async task.
+- [x] The laptop client sends the handler's Authorization and never the agent's key. With `UNDERCOVER_COPILOT_RUNTIME` set, a stand-in runtime client is invoked with that conversation id as the session id and the token in the payload. A conflict on invoke is retried; a different error is not. Captured logs of the invoke do not contain the token.
+- [x] `agentcore/agentcore.json` lists runtimes `agent` and `copilot`. The agent's policy still names `undercover_memory-*`. The Copilot's policy names `undercover_copilot_memory-*` and the Gateway, and does not name `undercover_memory-*`. The stack's settings match Deployment. `npm run check:runtime` imports both `runtime.main` and `runtime.copilot`.
+- [x] `uv run pytest -q` passes.
 
 ## Phase 4: The sidebar
 

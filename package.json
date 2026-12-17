@@ -7,9 +7,10 @@
   },
   "scripts": {
     "prepare": "lefthook install && playwright install chromium",
-    "dev": "concurrently -k -n backend,agent,dashboard,context npm:dev:backend npm:dev:agent npm:dev:dashboard npm:dev:context",
+    "dev": "concurrently -k -n backend,agent,copilot,dashboard,context npm:dev:backend npm:dev:agent npm:dev:copilot npm:dev:dashboard npm:dev:context",
     "dev:backend": "uv run --env-file .env -m uvicorn backend.main:app --reload --reload-dir backend",
     "dev:agent": "uv run --env-file .env -m uvicorn agent.entrypoint:app --host 127.0.0.1 --port 8080 --reload",
+    "dev:copilot": "uv run --env-file .env -m uvicorn agent.copilot:app --host 127.0.0.1 --port 8081 --reload",
     "dev:dashboard": "vite dashboard",
     "dev:context": "uv run -m context",
     "build": "vite build dashboard",

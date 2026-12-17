@@ -17,7 +17,7 @@ const result = spawnSync(
     "runtime",
     "python",
     "-c",
-    "import runtime.main",
+    "import runtime.main; import runtime.copilot",
   ],
   {
     cwd: dir,
