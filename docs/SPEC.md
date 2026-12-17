@@ -38,6 +38,7 @@ When the agent approves a payout over the approval limit, a setting that starts 
 - Each claim in full, with the agent's decision and its reasons.
 - What the agent is doing on a claim while it works, step by step: a tool call, a context lookup, a memory search, a memory save and a refusal. The claim page groups the lookups by file, with that file's system, owner and review date, and the decision shows the calculation, who decided, when, and the claims manual version.
 - The claim agent's instructions, read only.
+- The Copilot, a sidebar on every signed-in page, so a handler can ask in plain English.
 
 ## Rules
 

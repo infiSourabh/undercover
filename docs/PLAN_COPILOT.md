@@ -267,10 +267,10 @@ Existing specs run with the sidebar open (the default). They still find the queu
 
 `docs/SPEC.md` has the three success criteria. `docs/TECH_STACK.md` names the Copilot graph, its app, its client, the sidebar and Deployment. `docs/CODE_STANDARDS.md` has the Copilot part. `docs/PROCESS.md` starts port 8081 and the e2e stand-in. `docs/STATUS.md` matches the product.
 
-- [ ] End-to-end: the sidebar is open on `/`, the queue is usable, and the existing queue, claim, sign-off, dispatch, evaluation, scoreboard, instructions and dark-mode checks still pass.
-- [ ] End-to-end: a scripted turn shows a lookup card, an action card, a refusal, a confirmation card that pays only after Sign off and pay, and a formatted answer with a claim link. The stand-in's calls to the app used the handler's Authorization and not `X-API-Key`.
-- [ ] End-to-end: Marcus is not shown a confirmation card when the scripted Copilot would sign off; the sidebar shows he cannot.
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/CODE_STANDARDS.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the Copilot. `GET /api/agent/openapi.json` still lists the claim agent's six operations.
+- [x] End-to-end: the sidebar is open on `/`, the queue is usable, and the existing queue, claim, sign-off, dispatch, evaluation, scoreboard, instructions and dark-mode checks still pass.
+- [x] End-to-end: a scripted turn shows a lookup card, an action card, a refusal, a confirmation card that pays only after Sign off and pay, and a formatted answer with a claim link. The stand-in's calls to the app used the handler's Authorization and not `X-API-Key`.
+- [x] End-to-end: Marcus is not shown a confirmation card when the scripted Copilot would sign off; the sidebar shows he cannot.
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/CODE_STANDARDS.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the Copilot. `GET /api/agent/openapi.json` still lists the claim agent's six operations.
 - [ ] `npm run check` is green with `.env` moved out of the way.
 
 ## Phase 6: Live checks

@@ -102,6 +102,9 @@ test.beforeEach(async ({ page }) => {
 
 test("the queue shows 26 waiting claims", async ({ page }) => {
   await page.goto("/");
+  await expect(
+    page.getByRole("complementary", { name: "Copilot" }),
+  ).toBeVisible();
   await expect(page.locator("a.claim-id")).toHaveCount(26);
   await expect(page.getByRole("link", { name: "CLM-1001" })).toBeVisible();
   await expect(page.getByRole("link", { name: "CLM-1901" })).toBeVisible();
@@ -140,7 +143,7 @@ test("a sign-off pays the claim and asks the agent to resume", async ({
   await recordDecision(request, "CLM-1002", APPROVE_1002);
   await page.goto("/claims/CLM-1002");
   await expect(page.getByRole("button", { name: "Pay" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Sign off" }).click();
+  await page.getByRole("button", { name: "Sign off", exact: true }).click();
   await expect(page.getByText("Decided")).toBeVisible();
   await expect(page.getByText(/^Paid \$1,150\.00 on /)).toBeVisible();
   await expect(page.getByText(/Dana Whitfield signed off on /)).toBeVisible();
@@ -175,7 +178,7 @@ test("the configuration page shows version 1 and no text field", async ({
   await expect(
     page.getByRole("heading", { name: "Working a claim" }),
   ).toBeVisible();
-  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await expect(page.locator(".shell textarea")).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Version 1" })).toBeVisible();
 });
@@ -336,7 +339,9 @@ test("an evaluation shows on the scoreboard and the queue is unchanged", async (
   await expect(page.getByText("$1,630.50")).toBeVisible();
   await page.getByRole("link", { name: "Open" }).click();
   await page.getByRole("link", { name: copy["CLM-1015"] }).click();
-  await expect(page.getByRole("button", { name: "Sign off" })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Sign off", exact: true }),
+  ).toHaveCount(0);
   await page.goto("/");
   await expect(page.getByRole("link", { name: "CLM-1003" })).toBeVisible();
   const after = (await page.locator(".stats .pill").allInnerTexts()).map(

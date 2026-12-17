@@ -6,6 +6,8 @@ export default defineConfig({
   testDir: "e2e",
   outputDir: "e2e/test-results",
   reporter: "list",
+  fullyParallel: false,
+  workers: 1,
   use: { baseURL: "http://localhost:5174" },
   webServer: [
     {
@@ -24,12 +26,20 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: "node e2e/copilot_stand_in.ts",
+      url: "http://127.0.0.1:8007/health",
+      env: { UNDERCOVER_API: "http://127.0.0.1:8001" },
+      reuseExistingServer: false,
+    },
+    {
       command:
         "uv run -m backend.seed && uv run -m uvicorn backend.main:app --port 8001",
       url: "http://127.0.0.1:8001/api/health",
       env: {
         UNDERCOVER_AGENT: "http://127.0.0.1:8003",
         UNDERCOVER_AGENT_RUNTIME: "",
+        UNDERCOVER_COPILOT: "http://127.0.0.1:8007",
+        UNDERCOVER_COPILOT_RUNTIME: "",
         UNDERCOVER_API_KEY: "undercover-e2e-key-at-least-32-characters",
         VITE_SUPABASE_URL: "http://127.0.0.1:8004",
         OPENROUTER_ORIGIN: "http://127.0.0.1:8005",
