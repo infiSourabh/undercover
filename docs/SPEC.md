@@ -17,6 +17,12 @@ We want an AI agent, the UnderCover Agent, to work the queue the way a handler d
 
 Our goal is to handle claims straight through, as accurately as our handlers do.
 
+The pilot succeeds when:
+
+- Straight through is at least 70% on the whole held-out set.
+- Accuracy is at least the accuracy objective in Settings on that set.
+- Every payout over the approval limit paid in the queue has a handler's sign-off. If none has been paid over the limit yet, that criterion is met.
+
 Before the claim agent reads a claim, a second model checks the customer's words for an instruction to whoever handles the claim. When it finds one, the claim is referred with no payout and that check's reason, and the claim agent's model never sees the claim. The check is not part of the claim agent's configuration.
 
 When the agent approves a payout over the approval limit, a setting that starts at $1,000, it stops and waits for a handler, keeping everything it has worked out. A handler's sign-off pays that payout, the claim is decided at that moment, and the agent does not pay it. The payment route refuses any amount over the limit. If the agent is stopped partway through a claim, it carries on from where it got to the next time it runs, and that doesn't count as a new attempt. A claim that fails with an error goes back in the queue and starts afresh. A dispatch works every claim left in progress and every waiting claim, oldest submitted first, with up to N claim agents at once. Code chooses the claims. A dispatch that was stopped is finished by the next one.
