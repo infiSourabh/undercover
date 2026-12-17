@@ -271,7 +271,7 @@ Existing specs run with the sidebar open (the default). They still find the queu
 - [x] End-to-end: a scripted turn shows a lookup card, an action card, a refusal, a confirmation card that pays only after Sign off and pay, and a formatted answer with a claim link. The stand-in's calls to the app used the handler's Authorization and not `X-API-Key`.
 - [x] End-to-end: Marcus is not shown a confirmation card when the scripted Copilot would sign off; the sidebar shows he cannot.
 - [x] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/CODE_STANDARDS.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the Copilot. `GET /api/agent/openapi.json` still lists the claim agent's six operations.
-- [ ] `npm run check` is green with `.env` moved out of the way.
+- [x] `npm run check` is green with `.env` moved out of the way.
 
 ## Phase 6: Live checks
 
@@ -288,7 +288,7 @@ Signed in as Dana Whitfield, one conversation, the five handover questions. Ever
 - [ ] As Marcus, a sign-off request is refused with the reason, and no confirmation card is shown.
 - [ ] Light and dark sidebar: Sea Green / Marigold / Coral / Cerulean / Raspberry as specified, readable money and claim ids, no edge border on the panel.
 - [ ] The report states the OpenRouter spend for the dispatch, the evaluation and the Copilot turns.
-- [ ] `npm run check` is green with `.env` moved out of the way.
+- [x] `npm run check` is green with `.env` moved out of the way.
 
 ## Not in this plan
 
