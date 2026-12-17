@@ -51,8 +51,9 @@ def test_dana_signs_off_and_the_payment_records_her(client):
 def test_dispatch_and_evaluation_need_a_handler(anon, client, monkeypatch):
     calls: list[str] = []
 
-    def fake_ask(path: str, body: dict) -> None:
+    def fake_ask(path: str, body: dict) -> dict:
         calls.append(path)
+        return {"accepted": True, "run_id": "run-stub"}
 
     monkeypatch.setattr("backend.main.ask_agent", fake_ask)
     assert anon.post("/api/dispatches", json={"n": 3}).status_code == 401
@@ -62,13 +63,14 @@ def test_dispatch_and_evaluation_need_a_handler(anon, client, monkeypatch):
         ).status_code
         == 401
     )
-    assert client.post("/api/dispatches", json={"n": 3}).status_code == 202
-    assert (
-        client.post(
-            "/api/evaluations", json={"n": 5, "set_name": "held_out", "scope": "tiny"}
-        ).status_code
-        == 202
+    first = client.post("/api/dispatches", json={"n": 3})
+    assert first.status_code == 202
+    assert first.json() == {"status": "accepted", "run_id": "run-stub"}
+    second = client.post(
+        "/api/evaluations", json={"n": 5, "set_name": "held_out", "scope": "tiny"}
     )
+    assert second.status_code == 202
+    assert second.json() == {"status": "accepted", "run_id": "run-stub"}
     assert calls == ["/dispatches", "/evaluations"]
 
 

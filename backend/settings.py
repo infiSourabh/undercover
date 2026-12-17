@@ -28,6 +28,18 @@ FIELDS = (
 )
 
 
+COPILOT_MODEL = "openai/gpt-6-luna"
+COPILOT_REASONING = "low"
+
+
+def copilot_model() -> dict[str, str]:
+    """The Copilot's model. MODEL_NAME replaces it and uses default reasoning."""
+    name = os.getenv("MODEL_NAME")
+    if name:
+        return {"model": name, "reasoning_effort": "default"}
+    return {"model": COPILOT_MODEL, "reasoning_effort": COPILOT_REASONING}
+
+
 def models_allowed() -> list[dict[str, Any]]:
     """The models a change may use. MODEL_NAME replaces the list with that one model."""
     name = os.getenv("MODEL_NAME")

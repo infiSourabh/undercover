@@ -157,28 +157,29 @@ def _finish(run_id: str, status: str) -> None:
         logger.warning("Could not finish %s: %s", run_id, exc)
 
 
-def _run(kind: str, n: int, set_name: str, scope: str) -> None:
-    run_id = ""
+def _create_run(kind: str, n: int, set_name: str, scope: str) -> str:
+    with tools.backend() as client:
+        created = client.post(
+            "/api/runs",
+            json={
+                "kind": kind,
+                "n": n,
+                "set_name": set_name,
+                "scope": scope,
+                "model": _model_name(),
+                "reasoning": _reasoning(),
+            },
+        )
+        created.raise_for_status()
+        return str(created.json()["run_id"])
+
+
+def _work_run(run_id: str, n: int) -> None:
     try:
-        with tools.backend() as client:
-            created = client.post(
-                "/api/runs",
-                json={
-                    "kind": kind,
-                    "n": n,
-                    "set_name": set_name,
-                    "scope": scope,
-                    "model": _model_name(),
-                    "reasoning": _reasoning(),
-                },
-            )
-            created.raise_for_status()
-            run_id = str(created.json()["run_id"])
         dispatcher.dispatch(run_id, n, busy=_busy())
         _finish(run_id, "finished")
     except Exception:
-        if run_id:
-            _finish(run_id, "stopped")
+        _finish(run_id, "stopped")
         logger.exception("Run %s failed", run_id)
     finally:
         _release_turn()
@@ -357,7 +358,18 @@ def _start_run(
 ) -> dict[str, Any]:
     if not _claim_turn(what):
         return {"refused": _busy_detail()}
-    return _accept(what, lambda: _run(kind, n, set_name, scope))
+    try:
+        run_id = _create_run(kind, n, set_name, scope)
+    except Exception:
+        _release_turn()
+        raise
+    try:
+        accepted = _accept(what, lambda: _work_run(run_id, n))
+    except Exception:
+        _finish(run_id, "stopped")
+        _release_turn()
+        raise
+    return {**accepted, "run_id": run_id}
 
 
 def _start_dispatch(payload: dict[str, Any]) -> dict[str, Any]:

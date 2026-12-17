@@ -11,6 +11,7 @@ from mangum import Mangum
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine, select
 
+from backend import copilot_service
 from backend.actions import (
     StoreError,
     has_decision,
@@ -32,9 +33,22 @@ from backend.agent_service import ask_agent, notify_agent, request_run
 from backend.auth import (
     guard_request,
     jwks_client,
+    require_copilot_handler,
     require_handler,
     require_senior,
     supabase_url,
+)
+from backend.copilot import (
+    add_message,
+    answer_confirmation,
+    copilot_instructions,
+    create_conversation,
+    finish_step,
+    get_conversation,
+    list_conversations,
+    pause_turn,
+    record_turn,
+    start_step,
 )
 from backend.db import database_url, is_seeded, make_engine, recipes, seed
 from backend.db import settings as settings_table
@@ -67,19 +81,27 @@ from backend.runs import (
     get_evaluation,
     list_evaluations,
     list_run_claims,
+    list_run_measures,
     release_claim,
     stop_running,
 )
-from backend.settings import read_settings, save_settings
+from backend.runs import (
+    get_run as load_run,
+)
+from backend.settings import copilot_model, read_settings, save_settings
 from backend.store import (
+    NAME_LIMIT,
     approval_limit,
     claim_history,
+    get_customer,
     get_policy,
     get_policy_wording,
     instructions,
     list_claims,
     list_handlers,
     list_section_headings,
+    over_limit_sign_offs,
+    search_customers,
 )
 from backend.store import get_claim as load_claim
 from backend.store import get_document as load_document
@@ -275,6 +297,47 @@ class RoundRunBody(BaseModel):
 
 
 class RejectBody(BaseModel):
+    reason: str
+
+
+class SearchCustomersBody(BaseModel):
+    name: str = Field(min_length=1, max_length=NAME_LIMIT)
+
+
+class CopilotMessageBody(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class ConfirmationBody(BaseModel):
+    accepted: bool
+
+
+class StartStepBody(BaseModel):
+    turn_id: str
+    name: str
+    category: Literal["claims", "records", "context", "agent", "memory", "action"]
+    input: str
+
+
+class FinishStepBody(BaseModel):
+    state: Literal["done", "refused", "failed"]
+    result: str
+
+
+class RecordTurnBody(BaseModel):
+    turn_id: str
+    status: Literal["done", "failed", "stopped"]
+    answer: str
+    model_calls: int
+    cost: float
+    seconds: float
+
+
+class PauseTurnBody(BaseModel):
+    turn_id: str
+    claim_id: str
+    customer_name: str
+    amount: float
     reason: str
 
 
@@ -475,18 +538,18 @@ def run_claim(claim_id: str, body: RunBody, request: Request) -> dict[str, str]:
 
 @router.post("/api/dispatches", operation_id="start_dispatch", status_code=202)
 def post_dispatch(body: DispatchBody, request: Request) -> dict[str, str]:
-    """Ask the agent's service to start a dispatch. This writes no run."""
+    """Ask the agent's service to start a dispatch. The agent creates the run first."""
     require_handler(request)
-    ask_agent("/dispatches", body.model_dump())
-    return {"status": "accepted"}
+    outcome = ask_agent("/dispatches", body.model_dump())
+    return {"status": "accepted", "run_id": str(outcome.get("run_id", ""))}
 
 
 @router.post("/api/evaluations", operation_id="start_evaluation", status_code=202)
 def post_evaluation(body: EvaluationBody, request: Request) -> dict[str, str]:
-    """Ask the agent's service to start an evaluation. This writes no run."""
+    """Ask the agent's service to start an evaluation. The agent creates the run."""
     require_handler(request)
-    ask_agent("/evaluations", body.model_dump())
-    return {"status": "accepted"}
+    outcome = ask_agent("/evaluations", body.model_dump())
+    return {"status": "accepted", "run_id": str(outcome.get("run_id", ""))}
 
 
 @router.get("/api/evaluations", operation_id="list_evaluations")
@@ -517,6 +580,20 @@ def post_run(body: CreateRunBody, request: Request) -> dict[str, Any]:
 def get_run_claims(run_id: str, request: Request) -> list[dict[str, str]]:
     """Return the claims a run should work, oldest submitted first."""
     return _call(list_run_claims, _db(request), run_id)
+
+
+@router.get("/api/runs/{run_id}", operation_id="get_run")
+def get_one_run(run_id: str, request: Request) -> dict[str, Any]:
+    """Return one run a handler may wait on, without labeled evaluation decisions."""
+    require_copilot_handler(request)
+    return _call(load_run, _db(request), run_id)
+
+
+@router.get("/api/run-measures", operation_id="list_run_measures")
+def get_run_measures(request: Request) -> list[dict[str, Any]]:
+    """Return evaluation runs newest first, measures only."""
+    require_copilot_handler(request)
+    return list_run_measures(_db(request))
 
 
 @router.post("/api/runs/stop", operation_id="stop_running")
@@ -648,6 +725,198 @@ def put_settings(body: SettingsBody, request: Request) -> dict[str, Any]:
 def get_handlers(request: Request) -> list[dict[str, Any]]:
     """Return the claims handlers."""
     return list_handlers(_db(request))
+
+
+def _bearer(request: Request) -> str:
+    header = request.headers.get("authorization", "")
+    if header.startswith("Bearer "):
+        return header.removeprefix("Bearer ").strip()
+    return ""
+
+
+@router.get("/api/me", operation_id="get_me")
+def get_me(request: Request) -> dict[str, Any]:
+    """Return the signed-in handler and the Copilot's model."""
+    handler = require_copilot_handler(request)
+    return {**handler, **copilot_model()}
+
+
+@router.get("/api/copilot/instructions", operation_id="get_copilot_instructions")
+def get_copilot_instructions(request: Request) -> dict[str, str]:
+    """Return the Copilot's instructions, not the claim-agent configuration."""
+    require_copilot_handler(request)
+    return {"instructions": copilot_instructions()}
+
+
+@router.post("/api/customers/search", operation_id="search_customers")
+def post_customer_search(
+    body: SearchCustomersBody, request: Request
+) -> list[dict[str, str]]:
+    """Find customers by name."""
+    require_copilot_handler(request)
+    return search_customers(_db(request), body.name.strip())
+
+
+@router.get("/api/customers/{customer_id}", operation_id="get_customer")
+def get_one_customer(customer_id: str, request: Request) -> dict[str, Any]:
+    """Return a customer, their policies, earlier claims and queue claims."""
+    require_copilot_handler(request)
+    found = get_customer(_db(request), customer_id)
+    if found is None:
+        raise HTTPException(
+            status_code=404, detail=f"Customer {customer_id} not found."
+        )
+    return found
+
+
+@router.get("/api/over-limit-sign-offs", operation_id="over_limit_sign_offs")
+def get_over_limit_sign_offs(request: Request) -> dict[str, Any]:
+    """Return how many over-limit payouts were paid and how many have a sign-off."""
+    require_copilot_handler(request)
+    return over_limit_sign_offs(_db(request))
+
+
+@router.get("/api/conversations", operation_id="list_conversations")
+def get_conversations(request: Request) -> list[dict[str, Any]]:
+    """Return this handler's conversations, newest first."""
+    handler = require_copilot_handler(request)
+    return list_conversations(_db(request), handler["handler_id"])
+
+
+@router.post("/api/conversations", operation_id="create_conversation")
+def post_conversation(body: CopilotMessageBody, request: Request) -> dict[str, Any]:
+    """Start a conversation with the handler's first message."""
+    handler = require_copilot_handler(request)
+    saved = _call(
+        create_conversation, _db(request), handler["handler_id"], body.message
+    )
+    copilot_service.start_turn(
+        saved["conversation_id"],
+        saved["turn"]["turn_id"],
+        body.message,
+        _bearer(request),
+    )
+    return saved
+
+
+@router.get("/api/conversations/{conversation_id}", operation_id="get_conversation")
+def get_one_conversation(conversation_id: str, request: Request) -> dict[str, Any]:
+    """Return one conversation this handler owns."""
+    handler = require_copilot_handler(request)
+    return _call(get_conversation, _db(request), conversation_id, handler["handler_id"])
+
+
+@router.post(
+    "/api/conversations/{conversation_id}/messages",
+    operation_id="post_copilot_message",
+)
+def post_copilot_message(
+    conversation_id: str, body: CopilotMessageBody, request: Request
+) -> dict[str, Any]:
+    """Add a handler message and open a new turn when the last one has finished."""
+    handler = require_copilot_handler(request)
+    saved = _call(
+        add_message, _db(request), conversation_id, handler["handler_id"], body.message
+    )
+    copilot_service.start_turn(
+        conversation_id,
+        saved["turn"]["turn_id"],
+        body.message,
+        _bearer(request),
+    )
+    return saved
+
+
+@router.post(
+    "/api/conversations/{conversation_id}/confirmation",
+    operation_id="answer_copilot_confirmation",
+)
+def post_copilot_confirmation(
+    conversation_id: str, body: ConfirmationBody, request: Request
+) -> dict[str, Any]:
+    """Record the handler's answer to a confirmation card, then resume the Copilot."""
+    handler = require_copilot_handler(request)
+    turn_id = _call(
+        answer_confirmation,
+        _db(request),
+        conversation_id,
+        handler["handler_id"],
+        body.accepted,
+    )
+    copilot_service.resume_turn(
+        conversation_id, turn_id, body.accepted, _bearer(request)
+    )
+    return _call(get_conversation, _db(request), conversation_id, handler["handler_id"])
+
+
+@router.post(
+    "/api/conversations/{conversation_id}/steps", operation_id="start_copilot_step"
+)
+def post_copilot_step(
+    conversation_id: str, body: StartStepBody, request: Request
+) -> dict[str, str]:
+    """Start a working step on the current turn."""
+    handler = require_copilot_handler(request)
+    return _call(
+        start_step,
+        _db(request),
+        conversation_id,
+        handler["handler_id"],
+        body.model_dump(),
+    )
+
+
+@router.post(
+    "/api/conversations/{conversation_id}/steps/{step_id}",
+    operation_id="finish_copilot_step",
+)
+def post_finish_copilot_step(
+    conversation_id: str, step_id: str, body: FinishStepBody, request: Request
+) -> dict[str, Any]:
+    """Finish a step on the current turn."""
+    handler = require_copilot_handler(request)
+    return _call(
+        finish_step,
+        _db(request),
+        conversation_id,
+        step_id,
+        handler["handler_id"],
+        body.model_dump(),
+    )
+
+
+@router.post(
+    "/api/conversations/{conversation_id}/turn", operation_id="record_copilot_turn"
+)
+def post_copilot_turn(
+    conversation_id: str, body: RecordTurnBody, request: Request
+) -> dict[str, Any]:
+    """Record that a turn ended, with the answer and usage."""
+    handler = require_copilot_handler(request)
+    return _call(
+        record_turn,
+        _db(request),
+        conversation_id,
+        handler["handler_id"],
+        body.model_dump(),
+    )
+
+
+@router.post(
+    "/api/conversations/{conversation_id}/pause", operation_id="pause_copilot_turn"
+)
+def post_copilot_pause(
+    conversation_id: str, body: PauseTurnBody, request: Request
+) -> dict[str, Any]:
+    """Pause a turn for a sign-off confirmation."""
+    handler = require_copilot_handler(request)
+    return _call(
+        pause_turn,
+        _db(request),
+        conversation_id,
+        handler["handler_id"],
+        body.model_dump(),
+    )
 
 
 @router.post("/api/rounds", operation_id="start_round", status_code=202)

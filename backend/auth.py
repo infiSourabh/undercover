@@ -27,8 +27,14 @@ _SHARED = {
     "/api/rounds",
     "/api/agent/openapi.json",
 }
-_ONE_SEGMENT = {"claims", "evaluations", "configurations", "rounds"}
+_ONE_SEGMENT = {"claims", "evaluations", "configurations", "rounds", "policies"}
 _ONE_ID = 3
+_COPILOT_GET = {
+    "/api/me",
+    "/api/copilot/instructions",
+    "/api/over-limit-sign-offs",
+    "/api/run-measures",
+}
 
 
 def jwks_client(url: str) -> PyJWKClient | None:
@@ -84,6 +90,13 @@ def require_senior(request: Request) -> dict[str, Any]:
     if not handler["can_approve_over_limit"]:
         raise HTTPException(status_code=403, detail=CANNOT_SIGN_OFF)
     return handler
+
+
+def require_copilot_handler(request: Request) -> dict[str, Any]:
+    """The signed-in handler. A request that also carries the agent's key is refused."""
+    if key_matches(request):
+        raise HTTPException(status_code=401, detail=KEY_REQUIRED)
+    return require_handler(request)
 
 
 def key_matches(request: Request) -> bool:
@@ -151,10 +164,29 @@ def _shared_read(method: str, path: str) -> bool:
     return parts[:2] == ["api", "documents"] and "sections" in parts
 
 
+def _copilot_route(method: str, path: str) -> bool:
+    """Reads and writes that are the signed-in handler's, never the agent's."""
+    if method == "GET" and path in _COPILOT_GET:
+        return True
+    if method == "POST" and path == "/api/customers/search":
+        return True
+    parts = [part for part in path.split("/") if part]
+    if parts[:2] == ["api", "conversations"]:
+        return True
+    return (
+        method == "GET"
+        and len(parts) == _ONE_ID
+        and parts[0] == "api"
+        and parts[1] in {"customers", "runs"}
+    )
+
+
 def guard_request(request: Request) -> None:
     """Apply the key and the handler rules. Health stays open."""
     path = request.url.path
     if path == "/api/health" or not path.startswith("/api/"):
+        return
+    if _copilot_route(request.method, path):
         return
     if _handler_action(request.method, path):
         return

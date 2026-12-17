@@ -10,6 +10,8 @@ RUN_IDS = {
     "list_run_claims",
     "add_run_claims",
     "release_claim",
+    "get_run",
+    "list_run_measures",
 }
 
 DISPATCH = {

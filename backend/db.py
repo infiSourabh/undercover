@@ -406,6 +406,56 @@ round_runs = Table(
     Column("cost_per_claim", Float),
     Column("seconds_per_claim", Float),
 )
+conversations = Table(
+    "conversations",
+    metadata,
+    Column("conversation_id", String, primary_key=True),
+    Column("handler_id", String, nullable=False),
+    Column("title", Text, nullable=False),
+    Column("current_turn_id", String),
+    Column("created_at", Text, nullable=False),
+)
+copilot_turns = Table(
+    "copilot_turns",
+    metadata,
+    Column("turn_id", String, primary_key=True),
+    Column("conversation_id", String, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("turn_started_at", Text, nullable=False),
+    Column("confirmation_answered_at", Text),
+    Column("finished_at", Text),
+    Column("answer", Text, nullable=False),
+    Column("model_calls", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+    Column("seconds", Float, nullable=False),
+    Column("card_claim_id", Text),
+    Column("card_customer_name", Text),
+    Column("card_amount", Float),
+    Column("card_reason", Text),
+)
+copilot_messages = Table(
+    "copilot_messages",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("conversation_id", String, nullable=False),
+    Column("turn_id", String, nullable=False),
+    Column("role", Text, nullable=False),
+    Column("body", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+)
+copilot_steps = Table(
+    "copilot_steps",
+    metadata,
+    Column("step_id", String, primary_key=True),
+    Column("turn_id", String, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("category", Text, nullable=False),
+    Column("input", Text, nullable=False),
+    Column("state", Text, nullable=False),
+    Column("result", Text, nullable=False),
+    Column("started_at", Text, nullable=False),
+    Column("finished_at", Text),
+)
 
 
 def database_url() -> str:

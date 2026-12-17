@@ -25,6 +25,8 @@ from backend.db import (
     sign_offs,
 )
 
+NAME_LIMIT = 100
+
 CLAIM_INSTRUCTIONS_PATH = Path(__file__).resolve().parent / "instructions_claim.md"
 
 POLICY_COLUMNS = [
@@ -70,6 +72,77 @@ LIMITS = [
 def instructions() -> dict[str, str]:
     """Return the claim agent's instructions."""
     return {"claim": CLAIM_INSTRUCTIONS_PATH.read_text(encoding="utf-8")}
+
+
+def search_customers(engine: Engine, name: str) -> list[dict[str, str]]:
+    """Find customers whose name contains the search string."""
+    query = (
+        select(customers.c.customer_id, customers.c.name)
+        .where(customers.c.name.ilike(f"%{name}%"))
+        .order_by(customers.c.name)
+    )
+    with engine.connect() as conn:
+        return [
+            {"customer_id": row.customer_id, "name": row.name}
+            for row in conn.execute(query)
+        ]
+
+
+def get_customer(engine: Engine, customer_id: str) -> dict[str, Any] | None:
+    """Return a customer, their policies, earlier claims and queue claims."""
+    with engine.connect() as conn:
+        row = conn.execute(
+            select(customers).where(customers.c.customer_id == customer_id)
+        ).first()
+        if row is None:
+            return None
+        policy_rows = conn.execute(
+            select(policies)
+            .where(policies.c.customer_id == customer_id)
+            .order_by(policies.c.policy_id)
+        )
+        queue_rows = conn.execute(
+            select(
+                claims.c.claim_id,
+                claims.c.status,
+                claims.c.summary,
+                claims.c.claim_type,
+                claims.c.amount_claimed,
+                claims.c.submitted_on,
+            )
+            .where(claims.c.customer_id == customer_id)
+            .where(claims.c.in_queue.is_(True))
+            .order_by(claims.c.claim_id)
+        )
+        return {
+            "customer_id": row.customer_id,
+            "name": row.name,
+            "policies": [
+                {
+                    "policy_id": policy.policy_id,
+                    "plan": policy.plan,
+                    "destination": policy.destination,
+                    "departs_on": policy.departs_on,
+                    "returns_on": policy.returns_on,
+                    "status": policy.status,
+                }
+                for policy in policy_rows
+            ],
+            "previous_claims": json.loads(row.previous_claims),
+            "queue_claims": [dict(claim._mapping) for claim in queue_rows],
+        }
+
+
+def over_limit_sign_offs(engine: Engine) -> dict[str, Any]:
+    """How many queue payouts over the approval limit were paid, and signed off."""
+    limit = approval_limit(engine)
+    with engine.connect() as conn:
+        paid = list(conn.execute(select(payments).where(payments.c.amount > limit)))
+    return {
+        "approval_limit": limit,
+        "paid": len(paid),
+        "signed_off": sum(1 for row in paid if row.signed_off_by),
+    }
 
 
 def list_claims(engine: Engine) -> list[dict[str, Any]]:

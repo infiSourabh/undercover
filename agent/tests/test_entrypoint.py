@@ -129,7 +129,8 @@ def test_operations_accept_refuse_and_name_a_bad_input(monkeypatch):
     monkeypatch.setattr(graph, "is_paused", lambda claim: True)
     monkeypatch.setattr(entrypoint, "_work", lambda claim_id: None)
     monkeypatch.setattr(entrypoint, "_resume_claim", lambda claim_id: None)
-    monkeypatch.setattr(entrypoint, "_run", lambda *args: None)
+    monkeypatch.setattr(entrypoint, "_create_run", lambda *args: "run-stub")
+    monkeypatch.setattr(entrypoint, "_work_run", lambda *args: None)
     monkeypatch.setattr(entrypoint, "_round", lambda handler_id: None)
     monkeypatch.setattr(entrypoint, "_resume", lambda *args: None)
     real_turn = entrypoint._claim_turn
@@ -161,7 +162,11 @@ def test_operations_accept_refuse_and_name_a_bad_input(monkeypatch):
     ]
     for payload in payloads:
         accepted = client.post("/invocations", json=payload, headers=_headers())
-        assert accepted.json() == {"accepted": True}, payload
+        body = accepted.json()
+        if payload["operation"] in {"start_dispatch", "start_evaluation"}:
+            assert body == {"accepted": True, "run_id": "run-stub"}, payload
+        else:
+            assert body == {"accepted": True}, payload
     for _ in range(50):
         if entrypoint.app.get_async_task_info()["active_count"] == 0:
             break

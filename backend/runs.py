@@ -273,6 +273,61 @@ def stop_running(engine: Engine) -> dict[str, str]:
     return {"status": "stopped"}
 
 
+def get_run(engine: Engine, run_id: str) -> dict[str, Any]:
+    """A handler-readable run: evaluation measures, or a dispatch with needs_handler."""
+    with engine.connect() as conn:
+        saved = _run(conn, run_id)
+    if saved["kind"] == "evaluation":
+        return _evaluation_measures(engine, run_id)
+    saved["claims"] = _dispatch_claims(engine, saved["run_id"])
+    if saved["status"] == "finished":
+        saved.update(_summary(saved["claims"]))
+    saved["needs_handler"] = needs_handler(engine, saved["run_id"])
+    return saved
+
+
+def list_run_measures(engine: Engine) -> list[dict[str, Any]]:
+    """Return evaluation runs newest first, with measures and no labeled decisions."""
+    with engine.connect() as conn:
+        ids = conn.execute(
+            select(runs.c.run_id)
+            .where(runs.c.kind == "evaluation")
+            .order_by(runs.c.id.desc())
+        ).scalars()
+        run_ids = list(ids)
+    return [_evaluation_measures(engine, run_id) for run_id in run_ids]
+
+
+def needs_handler(engine: Engine, run_id: str) -> dict[str, Any]:
+    """Held payouts and referrals on this run, plus every sent-back queue claim."""
+    rows = _dispatch_claims(engine, run_id)
+    counted = _summary(rows)
+    with engine.connect() as conn:
+        sent = conn.execute(
+            select(claims.c.claim_id)
+            .where(claims.c.in_queue.is_(True))
+            .where(claims.c.status == "sent_back")
+            .order_by(claims.c.claim_id)
+        )
+        referred = [
+            row["claim_id"]
+            for row in rows
+            if row["outcome"] == "refer" and row["status"] == "decided"
+        ]
+    return {
+        "waiting_for_sign_off": counted["waiting_for_sign_off"],
+        "referred": referred,
+        "left_for_handler": counted["left_for_handler"],
+        "sent_back": [row.claim_id for row in sent],
+    }
+
+
+def _evaluation_measures(engine: Engine, run_id: str) -> dict[str, Any]:
+    scored = get_evaluation(engine, run_id)
+    scored.pop("claims", None)
+    return scored
+
+
 def current_dispatch(engine: Engine) -> dict[str, Any]:
     """Return the latest dispatch, with its claims and the counted summary."""
     with engine.connect() as conn:

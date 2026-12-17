@@ -109,6 +109,18 @@ def client(app, token_for, undercover_api_key) -> TestClient:
 
 
 @pytest.fixture
+def handler(app, token_for) -> TestClient:
+    """Dana signed in, without the agent's key."""
+    return TestClient(app, headers={"Authorization": f"Bearer {token_for(DANA)}"})
+
+
+@pytest.fixture
+def marcus(app, token_for) -> TestClient:
+    """Marcus signed in, without the agent's key."""
+    return TestClient(app, headers={"Authorization": f"Bearer {token_for(MARCUS)}"})
+
+
+@pytest.fixture
 def anon(app) -> TestClient:
     return TestClient(app)
 
