@@ -123,13 +123,25 @@ export function Copilot() {
   const working = conversation?.turn?.status === "working";
   useEffect(() => {
     if (!working || !conversationId) return;
-    const timer = window.setInterval(() => {
-      refreshOne(conversationId);
-    }, 1000);
+    let ignore = false;
+    let inflight = false;
+    const tick = () => {
+      if (inflight) return;
+      inflight = true;
+      void loadConversation(conversationId)
+        .then((next) => {
+          if (!ignore) setConversation(next);
+        })
+        .finally(() => {
+          inflight = false;
+        });
+    };
+    const timer = window.setInterval(tick, 1000);
     return () => {
+      ignore = true;
       window.clearInterval(timer);
     };
-  }, [conversationId, refreshOne, working]);
+  }, [conversationId, working]);
 
   if (location.pathname === "/sign-in" || !session) return null;
 

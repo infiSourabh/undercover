@@ -21,17 +21,24 @@ export function QueuePage() {
 
   useEffect(() => {
     let ignore = false;
+    let inflight = false;
     const load = () => {
-      void getJson<QueueClaim[]>("/api/claims").then((next) => {
-        if (!ignore) setClaims(next);
+      if (inflight) return;
+      inflight = true;
+      void Promise.all([
+        getJson<QueueClaim[]>("/api/claims").then((next) => {
+          if (!ignore) setClaims(next);
+        }),
+        getJson<DispatchRun>("/api/dispatches/current")
+          .then((next) => {
+            if (!ignore) setRun(next);
+          })
+          .catch(() => {
+            if (!ignore) setRun(null);
+          }),
+      ]).finally(() => {
+        inflight = false;
       });
-      void getJson<DispatchRun>("/api/dispatches/current")
-        .then((next) => {
-          if (!ignore) setRun(next);
-        })
-        .catch(() => {
-          if (!ignore) setRun(null);
-        });
     };
     load();
     const timer = window.setInterval(load, 1000);
